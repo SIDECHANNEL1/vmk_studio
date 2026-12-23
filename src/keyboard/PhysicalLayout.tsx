@@ -7,17 +7,18 @@ import {
 } from "react";
 import { Key } from "./Key";
 import type { BehaviorKind } from "../vmk/customBehaviors";
+import type { ToucanHardwareOverlayProps } from "../vmk/components/ToucanHardwareModules";
 import {
-  isToucanSplitLayout,
-  TOUCAN_CANVAS_HEIGHT,
-  TOUCAN_CANVAS_WIDTH,
-  transformToucanKeyRect,
-} from "../vmk/toucanLayout";
+  getBoard,
+  getBoardForLayout,
+  getEncoderAtPosition,
+  type BoardDefinition,
+  type BoardId,
+} from "../vmk/boards";
 import {
-  ToucanCaseBackdrop,
-  ToucanHardwareModules,
-  type ToucanHardwareOverlayProps,
-} from "../vmk/components/ToucanHardwareModules";
+  BoardCaseBackdrop,
+  BoardHardwareOverlay,
+} from "../vmk/boards/visuals";
 
 export type KeyPosition = PropsWithChildren<{
   id: string;
@@ -26,6 +27,8 @@ export type KeyPosition = PropsWithChildren<{
   badgeKind?: BehaviorKind;
   isDiff?: boolean;
   tooltip?: string;
+  encoderSide?: "left" | "right";
+  encoderLabel?: string;
   width: number;
   height: number;
   x: number;
@@ -52,6 +55,8 @@ interface PhysicalLayoutProps {
   zoom?: LayoutZoom;
   onPositionClicked?: (position: number) => void;
   toucanHardware?: ToucanHardwareOverlayProps;
+  board?: BoardDefinition;
+  boardId?: BoardId;
 }
 
 interface PhysicalLayoutPositionLocation {
@@ -96,6 +101,8 @@ export const PhysicalLayout = ({
   hoverZoom: _hoverZoom,
   zoom,
   toucanHardware,
+  board,
+  boardId,
 }: PhysicalLayoutProps) => {
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -135,46 +142,71 @@ export const PhysicalLayout = ({
     };
   }, [zoom, positions.length]);
 
-  const showToucanHardware =
-    Boolean(toucanHardware) && isToucanSplitLayout(positions);
+  const explicitBoard = board ?? (boardId ? getBoard(boardId) : undefined);
+  const detectedBoard = explicitBoard?.layout.matchesLayout(positions)
+    ? explicitBoard
+    : getBoardForLayout(positions);
+  const activeBoard =
+    detectedBoard?.id === "toucan2" && !toucanHardware && !explicitBoard
+      ? undefined
+      : detectedBoard;
 
-  const renderedPositions = showToucanHardware
-    ? positions.map((p, idx) => transformToucanKeyRect(p, idx))
+  const renderedPositions = activeBoard
+    ? positions.map((p, idx) => activeBoard.layout.transformKeyRect(p, idx))
     : positions;
 
-  const rightMost = showToucanHardware
-    ? TOUCAN_CANVAS_WIDTH
-    : renderedPositions
-        .map((k) => k.x + k.width)
-        .reduce((a, b) => Math.max(a, b), 0);
-  const bottomMost = showToucanHardware
-    ? TOUCAN_CANVAS_HEIGHT
-    : renderedPositions
-        .map((k) => k.y + k.height)
-        .reduce((a, b) => Math.max(a, b), 0);
+  const canvasSize = activeBoard
+    ? activeBoard.layout.getCanvasSize(renderedPositions)
+    : {
+        width: renderedPositions
+          .map((k) => k.x + k.width)
+          .reduce((a, b) => Math.max(a, b), 0),
+        height: renderedPositions
+          .map((k) => k.y + k.height)
+          .reduce((a, b) => Math.max(a, b), 0),
+      };
+  const rightMost = canvasSize.width;
+  const bottomMost = canvasSize.height;
 
-  const positionItems = renderedPositions.map((p, idx) => (
-    <div key={p.id} className="absolute z-10 hover:z-30" style={scalePosition(p, oneU)}>
-      <Key
-        oneU={oneU}
-        selected={idx === selectedPosition}
-        width={p.width}
-        height={p.height}
-        header={p.header}
-        secondaryLabel={p.secondaryLabel}
-        badgeKind={p.badgeKind}
-        isDiff={p.isDiff}
-        tooltip={p.tooltip}
-        onClick={() => onPositionClicked?.(idx)}
-      >
-        {p.children}
-      </Key>
-    </div>
-  ));
+  const positionItems = renderedPositions.map((p, idx) => {
+    const enc = getEncoderAtPosition(activeBoard, idx);
+    const encoderSide = p.encoderSide ?? enc?.side;
+    const encoderLabel =
+      p.encoderLabel ??
+      (enc
+        ? `${enc.side === "left" ? "Left" : "Right"} EC11 encoder (CW: ${enc.defaultBindings.cwLabel}, CCW: ${enc.defaultBindings.ccwLabel}, push: ${enc.pushDefaultLabel})`
+        : undefined);
+    const keyTooltip =
+      enc && p.tooltip && !p.tooltip.includes("EC11")
+        ? `${p.tooltip}\n${encoderLabel}`
+        : p.tooltip ?? encoderLabel;
+
+    return (
+      <div key={p.id} className="absolute z-10 hover:z-30" style={scalePosition(p, oneU)}>
+        <Key
+          oneU={oneU}
+          selected={idx === selectedPosition}
+          width={p.width}
+          height={p.height}
+          header={p.header}
+          secondaryLabel={p.secondaryLabel}
+          badgeKind={p.badgeKind}
+          isDiff={p.isDiff}
+          tooltip={keyTooltip}
+          encoderSide={encoderSide}
+          encoderLabel={encoderLabel}
+          onClick={() => onPositionClicked?.(idx)}
+        >
+          {p.children}
+        </Key>
+      </div>
+    );
+  });
 
   return (
     <div
       className="relative"
+      data-active-board={activeBoard?.id}
       style={{
         height: bottomMost * oneU + "px",
         width: rightMost * oneU + "px",
@@ -183,10 +215,23 @@ export const PhysicalLayout = ({
       }}
       ref={ref}
     >
-      {showToucanHardware && <ToucanCaseBackdrop oneU={oneU} />}
+      {activeBoard && (
+        <BoardCaseBackdrop
+          boardId={activeBoard.id}
+          oneU={oneU}
+          canvasWidth={rightMost}
+          canvasHeight={bottomMost}
+        />
+      )}
       {positionItems}
-      {showToucanHardware && toucanHardware && (
-        <ToucanHardwareModules oneU={oneU} {...toucanHardware} />
+      {activeBoard && (
+        <BoardHardwareOverlay
+          boardId={activeBoard.id}
+          oneU={oneU}
+          canvasWidth={rightMost}
+          canvasHeight={bottomMost}
+          toucanHardware={toucanHardware}
+        />
       )}
     </div>
   );

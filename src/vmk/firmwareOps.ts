@@ -33,6 +33,10 @@ import {
   updateHelperSmoother,
   updateLeftOverlayGates,
 } from "./customFirmwareCodec";
+import {
+  boardKeysToPhysicalKeyDefs,
+  detectBoardFromRepo,
+} from "./boards/registry";
 import type {
   CustomBehaviorDef,
   EditableRepoFile,
@@ -78,6 +82,7 @@ export const BUNDLE_FILES = {
   cgNavC: "src/cg_nav.c",
   helperSmootherSwift: "host/macos/Sources/Core/ZoomSmoother.swift",
   toucanJson: "config/toucan.json",
+  keyboardToml: "keyboard.toml",
 } as const;
 
 /** Raw repository contents a backend hands over. A missing file is an empty string. */
@@ -110,11 +115,21 @@ export function buildFirmwareModel(bundle: FirmwareBundle): FirmwareModel {
     }
   }
 
+  const detectedBoard = detectBoardFromRepo({
+    toucanJson: bundle.toucanJson,
+    keyboardToml: bundle.keyboardToml,
+    keymap: bundle.keymap,
+  });
+  if (physicalLayout.length === 0 && detectedBoard?.firmware.keyboardToml) {
+    physicalLayout = boardKeysToPhysicalKeyDefs(detectedBoard);
+  }
+
   const dirty = new Set(bundle.dirtyFiles);
   const existing = new Map(bundle.existingEditable.map((e) => [e.relPath, e.exists]));
 
   return {
     repoPath: bundle.repoPath,
+    ...(detectedBoard ? { boardId: detectedBoard.id } : {}),
     customBehaviors: bundle.dtsFiles.flatMap((f) => parseCustomBehaviors(f.content, f.relPath)),
     holdTap: parseHoldTapTuning(bundle.keymap),
     trackpadHardware: parseTrackpadHardware(bundle.rightOverlay),

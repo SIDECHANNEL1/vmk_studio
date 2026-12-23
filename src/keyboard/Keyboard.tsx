@@ -36,6 +36,8 @@ import { BackendContext } from "../vmk/backends/BackendContext";
 import { BackendLockedError } from "../vmk/backends/types";
 import type { KeyAction } from "../vmk/rynk/loader";
 import { RynkActionEditor } from "../vmk/components/RynkActionEditor";
+import { getBoardForLayout } from "../vmk/boards";
+import { BoardCase3DPreview } from "../vmk/boards/visuals";
 import { ConfirmDialog, PromptDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import {
@@ -124,6 +126,7 @@ export default function Keyboard({
   const [selectedKeyPosition, setSelectedKeyPosition] = useState<
     number | undefined
   >(undefined);
+  const [liveStageView, setLiveStageView] = useState<"2d" | "3d">("2d");
   const [saveSnapshotOpen, setSaveSnapshotOpen] = useState(false);
   const [confirmRestoreCount, setConfirmRestoreCount] = useState<number | null>(
     null
@@ -712,6 +715,24 @@ export default function Keyboard({
 
   const caps = backend?.capabilities;
   const isRynk = backend?.protocol === "rynk";
+  const activeLiveBoard = useMemo(() => {
+    const activeLayout = layouts?.[selectedPhysicalLayoutIndex];
+    if (!activeLayout) return undefined;
+    return getBoardForLayout(
+      activeLayout.keys.map((k) => ({
+        x: k.x / 100,
+        y: k.y / 100,
+        width: k.width / 100,
+        height: k.height / 100,
+      }))
+    );
+  }, [layouts, selectedPhysicalLayoutIndex]);
+
+  useEffect(() => {
+    if (!activeLiveBoard?.visual.has3dCasePreview && liveStageView === "3d") {
+      setLiveStageView("2d");
+    }
+  }, [activeLiveBoard, liveStageView]);
 
   const handleToggleRynkLock = async () => {
     if (!backend) return;
@@ -989,36 +1010,74 @@ export default function Keyboard({
       {/* Main Visual Keymap */}
       {layouts && keymap && Object.keys(behaviors).length > 0 ? (
         <div className="vmk-stage-mat p-4 col-start-2 row-start-2 grid items-center justify-center relative min-w-0 min-h-0 overflow-hidden">
-          <KeymapComp
-            keymap={keymap}
-            layout={layouts[selectedPhysicalLayoutIndex]}
-            behaviors={behaviors}
-            customBehaviors={customBehaviors}
-            diffPositions={currentLayerDiffPositions}
-            scale={keymapScale}
-            selectedLayerIndex={selectedLayerIndex}
-            selectedKeyPosition={selectedKeyPosition}
-            onKeyPositionClicked={setSelectedKeyPosition}
-            toucanHardware={{
-              firmwareModel,
-              onSelectModule: onSelectHardwareModule,
-            }}
-          />
-          <select
-            className="absolute top-3 right-3 h-7 rounded-lg px-2 text-xs bg-surface border border-border text-foreground"
-            value={keymapScale}
-            onChange={(e) => {
-              const value = deserializeLayoutZoom(e.target.value);
-              setKeymapScale(value);
-            }}
-          >
-            <option value="auto">Auto</option>
-            <option value={0.5}>50%</option>
-            <option value={0.75}>75%</option>
-            <option value={1}>100%</option>
-            <option value={1.25}>125%</option>
-            <option value={1.5}>150%</option>
-          </select>
+          {liveStageView === "3d" && activeLiveBoard?.visual.has3dCasePreview ? (
+            <BoardCase3DPreview
+              boardId={activeLiveBoard.id}
+              selectedPosition={selectedKeyPosition}
+              onSelectPosition={setSelectedKeyPosition}
+            />
+          ) : (
+            <KeymapComp
+              keymap={keymap}
+              layout={layouts[selectedPhysicalLayoutIndex]}
+              behaviors={behaviors}
+              customBehaviors={customBehaviors}
+              diffPositions={currentLayerDiffPositions}
+              scale={keymapScale}
+              selectedLayerIndex={selectedLayerIndex}
+              selectedKeyPosition={selectedKeyPosition}
+              onKeyPositionClicked={setSelectedKeyPosition}
+              toucanHardware={{
+                firmwareModel,
+                onSelectModule: onSelectHardwareModule,
+              }}
+            />
+          )}
+          <div className="absolute top-3 right-3 flex items-center gap-1.5">
+            {activeLiveBoard?.visual.has3dCasePreview && (
+              <div className="inline-flex rounded-lg bg-surface p-0.5 border border-border text-xs">
+                <button
+                  type="button"
+                  aria-pressed={liveStageView === "2d"}
+                  onClick={() => setLiveStageView("2d")}
+                  className={`px-2 py-0.5 rounded-md font-medium ${
+                    liveStageView === "2d"
+                      ? "bg-[#FC4C01] text-white"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  2D
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={liveStageView === "3d"}
+                  onClick={() => setLiveStageView("3d")}
+                  className={`px-2 py-0.5 rounded-md font-medium ${
+                    liveStageView === "3d"
+                      ? "bg-[#FC4C01] text-white"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  3D Case
+                </button>
+              </div>
+            )}
+            <select
+              className="h-7 rounded-lg px-2 text-xs bg-surface border border-border text-foreground"
+              value={keymapScale}
+              onChange={(e) => {
+                const value = deserializeLayoutZoom(e.target.value);
+                setKeymapScale(value);
+              }}
+            >
+              <option value="auto">Auto</option>
+              <option value={0.5}>50%</option>
+              <option value={0.75}>75%</option>
+              <option value={1}>100%</option>
+              <option value={1.25}>125%</option>
+              <option value={1.5}>150%</option>
+            </select>
+          </div>
         </div>
       ) : (
         <div className="col-start-2 row-start-2 flex flex-col items-center justify-center gap-2 text-sm opacity-75 px-4 text-center">

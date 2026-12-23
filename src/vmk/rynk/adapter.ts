@@ -5,6 +5,8 @@ import type {
   PhysicalLayout,
 } from "@zmkfirmware/zmk-studio-ts-client/keymap";
 import { encodeHidUsageWithMods, decodeHidUsageWithMods } from "../customBehaviors";
+import { detectBoardFromDevice } from "../boards/registry";
+import type { BoardDefinition } from "../boards/types";
 import type {
   Action,
   ConsumerKey,
@@ -697,66 +699,28 @@ export interface ProjectedRynkLayout {
   matrixPositions: Array<{ row: number; col: number }>;
 }
 
-/**
- * Standard beekeeb Toucan 2 42-key split coordinates (in 1u top-left units),
- * matching `config/toucan.json` and `isToucanSplitLayout` in `toucanLayout.ts`.
- */
-const TOUCAN_42_FALLBACK_KEYS: Array<{
-  row: number;
-  col: number;
-  x: number;
-  y: number;
-  w?: number;
-  h?: number;
-  r?: number;
-}> = [
-  // Row 0
-  { row: 0, col: 0, x: 0, y: 0.375 },
-  { row: 0, col: 1, x: 1, y: 0.375 },
-  { row: 0, col: 2, x: 2, y: 0.125 },
-  { row: 0, col: 3, x: 3, y: 0 },
-  { row: 0, col: 4, x: 4, y: 0.125 },
-  { row: 0, col: 5, x: 5, y: 0.25 },
-  { row: 0, col: 6, x: 8, y: 0.25 },
-  { row: 0, col: 7, x: 9, y: 0.125 },
-  { row: 0, col: 8, x: 10, y: 0 },
-  { row: 0, col: 9, x: 11, y: 0.125 },
-  { row: 0, col: 10, x: 12, y: 0.375 },
-  { row: 0, col: 11, x: 13, y: 0.375 },
-  // Row 1
-  { row: 1, col: 0, x: 0, y: 1.375 },
-  { row: 1, col: 1, x: 1, y: 1.375 },
-  { row: 1, col: 2, x: 2, y: 1.125 },
-  { row: 1, col: 3, x: 3, y: 1 },
-  { row: 1, col: 4, x: 4, y: 1.125 },
-  { row: 1, col: 5, x: 5, y: 1.25 },
-  { row: 1, col: 6, x: 8, y: 1.25 },
-  { row: 1, col: 7, x: 9, y: 1.125 },
-  { row: 1, col: 8, x: 10, y: 1 },
-  { row: 1, col: 9, x: 11, y: 1.125 },
-  { row: 1, col: 10, x: 12, y: 1.375 },
-  { row: 1, col: 11, x: 13, y: 1.375 },
-  // Row 2
-  { row: 2, col: 0, x: 0, y: 2.375 },
-  { row: 2, col: 1, x: 1, y: 2.375 },
-  { row: 2, col: 2, x: 2, y: 2.125 },
-  { row: 2, col: 3, x: 3, y: 2 },
-  { row: 2, col: 4, x: 4, y: 2.125 },
-  { row: 2, col: 5, x: 5, y: 2.25 },
-  { row: 2, col: 6, x: 8, y: 2.25 },
-  { row: 2, col: 7, x: 9, y: 2.125 },
-  { row: 2, col: 8, x: 10, y: 2 },
-  { row: 2, col: 9, x: 11, y: 2.125 },
-  { row: 2, col: 10, x: 12, y: 2.375 },
-  { row: 2, col: 11, x: 13, y: 2.375 },
-  // Row 3 (6 thumbs: cols 3..8)
-  { row: 3, col: 3, x: 3.7, y: 3.3 },
-  { row: 3, col: 4, x: 4.8, y: 3.45 },
-  { row: 3, col: 5, x: 5.9, y: 3.75 },
-  { row: 3, col: 6, x: 7.5, y: 3.75 },
-  { row: 3, col: 7, x: 8.6, y: 3.45 },
-  { row: 3, col: 8, x: 9.7, y: 3.3 },
-];
+function buildBoardProjectedRynkLayout(
+  board: BoardDefinition
+): ProjectedRynkLayout {
+  return {
+    physicalLayout: {
+      name: board.layout.rynkFallbackName,
+      keys: board.keys.map((k) => ({
+        x: Math.round(k.x * 100),
+        y: Math.round(k.y * 100),
+        width: Math.round(k.width * 100),
+        height: Math.round(k.height * 100),
+        r: Math.round((k.r ?? 0) * 100),
+        rx: Math.round((k.rx ?? 0) * 100),
+        ry: Math.round((k.ry ?? 0) * 100),
+      })),
+    },
+    matrixPositions: board.matrixPositions.map((m) => ({
+      row: m.row,
+      col: m.col,
+    })),
+  };
+}
 
 /**
  * Convert `LayoutInfo` returned by Rynk's `GetLayout` into VMK Studio `PhysicalLayout`s
@@ -766,7 +730,7 @@ const TOUCAN_42_FALLBACK_KEYS: Array<{
  * while `PhysicalLayout` uses TOP-LEFT centi-units (`* 100`).
  *
  * If the firmware was built without `[layout].map` (`variants.length === 0`),
- * generates a fallback matrix layout (and a Toucan 2 42-key variant when appropriate).
+ * generates a fallback matrix layout (and a registered split board layout when matched).
  */
 export function buildRynkProjectedLayouts(
   layoutInfo: LayoutInfo | null,
@@ -839,33 +803,12 @@ export function buildRynkProjectedLayouts(
     matrixPositions,
   };
 
-  // Offer Toucan 2 42-key visual layout alongside full matrix when a 4x12 Toucan/VMK device
-  // has no embedded `[layout].map` blob yet.
-  const looksLikeToucan =
-    caps.num_rows === 4 &&
-    caps.num_cols === 12 &&
-    (Boolean(deviceInfo?.product_name && /toucan|vmk/i.test(deviceInfo.product_name)) ||
-      (flatActions !== undefined &&
-        flatActions.length >= 48 &&
-        [36, 37, 38, 45, 46, 47].every((idx) => flatActions[idx] === "No")));
-
-  if (looksLikeToucan) {
-    const toucanLayout: ProjectedRynkLayout = {
-      physicalLayout: {
-        name: "Toucan 2 (42-key)",
-        keys: TOUCAN_42_FALLBACK_KEYS.map((k) => ({
-          x: Math.round(k.x * 100),
-          y: Math.round(k.y * 100),
-          width: Math.round((k.w ?? 1) * 100),
-          height: Math.round((k.h ?? 1) * 100),
-          r: Math.round((k.r ?? 0) * 100),
-          rx: 0,
-          ry: 0,
-        })),
-      },
-      matrixPositions: TOUCAN_42_FALLBACK_KEYS.map((k) => ({ row: k.row, col: k.col })),
+  const matchedBoard = detectBoardFromDevice(caps, deviceInfo, flatActions);
+  if (matchedBoard) {
+    return {
+      layouts: [buildBoardProjectedRynkLayout(matchedBoard), matrixLayout],
+      activeLayoutIndex: 0,
     };
-    return { layouts: [toucanLayout, matrixLayout], activeLayoutIndex: 0 };
   }
 
   return { layouts: [matrixLayout], activeLayoutIndex: 0 };

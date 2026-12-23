@@ -502,6 +502,8 @@ function App() {
                   <BuildAndFlashView
                     status={workspaceStatus}
                     customPaths={customPaths}
+                    firmwareModel={firmwareModel}
+                    connectedDeviceName={backend?.info.name}
                     onPathsChanged={(nextPaths) => {
                       setCustomPaths(nextPaths);
                       void refreshWorkspace(nextPaths);

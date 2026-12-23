@@ -30,6 +30,12 @@ import {
   ToucanLcdScreenPreview,
   type ToucanHardwareModuleId,
 } from "./ToucanHardwareModules";
+import {
+  getBoard,
+  getBoardForLayout,
+  getEncoderAtPosition,
+} from "../boards";
+import { BoardCase3DPreview } from "../boards/visuals";
 import type { TunerSection } from "./FirmwareTunerView";
 import { CodeBlock } from "@/components/ui/code-block";
 import { toast } from "@/components/ui/toast";
@@ -213,6 +219,7 @@ export const VisualRepoKeymapEditor = ({
   onSwitchToLive,
 }: VisualRepoKeymapEditorProps) => {
   const [viewMode, setViewMode] = useState<"repo" | "snapshot">("repo");
+  const [stageView, setStageView] = useState<"2d" | "3d">("2d");
   const [selectedModule, setSelectedModule] =
     useState<ToucanHardwareModuleId | null>(null);
   const [savingHardware, setSavingHardware] = useState(false);
@@ -336,6 +343,36 @@ export const VisualRepoKeymapEditor = ({
     () => firmwareModel?.physicalLayout ?? [],
     [firmwareModel?.physicalLayout]
   );
+  const layoutRects = useMemo(
+    () =>
+      layoutKeys.map((k) => ({
+        x: k.x,
+        y: k.y,
+        width: k.w ?? 1,
+        height: k.h ?? 1,
+        r: k.r,
+        rx: k.rx,
+        ry: k.ry,
+      })),
+    [layoutKeys]
+  );
+  const activeBoard = useMemo(
+    () =>
+      (firmwareModel?.boardId ? getBoard(firmwareModel.boardId) : undefined) ??
+      getBoardForLayout(layoutRects),
+    [firmwareModel?.boardId, layoutRects]
+  );
+  const selectedEncoder = useMemo(
+    () => getEncoderAtPosition(activeBoard, selectedKeyIdx),
+    [activeBoard, selectedKeyIdx]
+  );
+
+  useEffect(() => {
+    if (!activeBoard?.visual.has3dCasePreview && stageView === "3d") {
+      setStageView("2d");
+    }
+  }, [activeBoard, stageView]);
+
   const customBehaviorDefs = useMemo(
     () => firmwareModel?.customBehaviors ?? [],
     [firmwareModel?.customBehaviors]
@@ -690,6 +727,41 @@ export const VisualRepoKeymapEditor = ({
               ))}
             </select>
           )}
+
+          {activeBoard?.visual.has3dCasePreview && (
+            <div
+              data-stage-view-toggle={activeBoard.id}
+              className="inline-flex items-center gap-1 rounded-lg bg-recess p-0.5 border border-border"
+            >
+              <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                {activeBoard.name}
+              </span>
+              <button
+                type="button"
+                aria-pressed={stageView === "2d"}
+                onClick={() => setStageView("2d")}
+                className={`px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
+                  stageView === "2d"
+                    ? "bg-surface text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                2D Layout
+              </button>
+              <button
+                type="button"
+                aria-pressed={stageView === "3d"}
+                onClick={() => setStageView("3d")}
+                className={`px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
+                  stageView === "3d"
+                    ? "bg-surface text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                3D Case
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -912,25 +984,37 @@ export const VisualRepoKeymapEditor = ({
 
         {loading && positions.length === 0 ? (
           <div className="text-xs font-mono text-muted-foreground">
-            Loading Toucan 2 layout…
+            Loading {activeBoard?.name ?? "Toucan 2"} layout…
           </div>
+        ) : stageView === "3d" && activeBoard?.visual.has3dCasePreview ? (
+          <BoardCase3DPreview
+            boardId={activeBoard.id}
+            selectedPosition={selectedKeyIdx}
+            onSelectPosition={handleKeyClick}
+            activeLayerBindings={activeLayer?.bindings}
+          />
         ) : positions.length > 0 ? (
           <PhysicalLayout
+            board={activeBoard}
             positions={positions}
             oneU={54}
             zoom="auto"
             selectedPosition={selectedKeyIdx}
             onPositionClicked={handleKeyClick}
-            toucanHardware={{
-              firmwareModel,
-              activeLayerName:
-                viewMode === "snapshot" && loadedSnapshot
-                  ? loadedSnapshot.layers[selectedLayerIdx]?.name ||
-                    `L${selectedLayerIdx}`
-                  : activeLayer?.displayName || activeLayer?.id || "BASE",
-              selectedModule,
-              onSelectModule: handleSelectHardwareModule,
-            }}
+            toucanHardware={
+              !activeBoard || activeBoard.id === "toucan2"
+                ? {
+                    firmwareModel,
+                    activeLayerName:
+                      viewMode === "snapshot" && loadedSnapshot
+                        ? loadedSnapshot.layers[selectedLayerIdx]?.name ||
+                          `L${selectedLayerIdx}`
+                        : activeLayer?.displayName || activeLayer?.id || "BASE",
+                    selectedModule,
+                    onSelectModule: handleSelectHardwareModule,
+                  }
+                : undefined
+            }
           />
         ) : (
           <div className="text-xs text-muted-foreground">
@@ -1243,10 +1327,23 @@ export const VisualRepoKeymapEditor = ({
               <>
                 {!parsedSelected || selectedKeyIdx === undefined ? (
                   <p className="text-muted-foreground py-2">
-                    Click any key on the Toucan 2 layout to edit its behavior, keycode, modifiers, or assign a custom firmware behavior.
+                    Click any key on the {activeBoard?.name ?? "Toucan 2"} layout to edit its behavior, keycode, modifiers, or assign a custom firmware behavior.
                   </p>
                 ) : (
                   <div className="space-y-3">
+                    {selectedEncoder && (
+                      <div
+                        data-selected-encoder={selectedEncoder.side}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-recess border border-border font-mono text-[11px]"
+                      >
+                        <span className="text-foreground font-semibold">
+                          {selectedEncoder.side === "left" ? "Left" : "Right"} EC11 Encoder (#{selectedEncoder.positionIndex} · RC({selectedEncoder.matrix.row},{selectedEncoder.matrix.col}))
+                        </span>
+                        <span className="text-muted-foreground">
+                          {selectedEncoder.pins} · {selectedEncoder.steps} steps / {selectedEncoder.triggersPerRotation} detents · CW {selectedEncoder.defaultBindings.cw} · CCW {selectedEncoder.defaultBindings.ccw}
+                        </span>
+                      </div>
+                    )}
                     {selectedProtected && (
                       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-recess border border-border">
                         <div className="flex items-center gap-2 text-xs">
