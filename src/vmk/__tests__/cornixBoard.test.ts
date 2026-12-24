@@ -15,6 +15,7 @@ import {
   isCornixSplitLayout,
   listBoards,
   matchesCornixKeyboardToml,
+  parseKeyboardTomlSummary,
   toucan2Board,
 } from "../boards";
 import {
@@ -561,6 +562,57 @@ describe("Repo-side Cornix LP detection via keyboard.toml", () => {
       num_ble_profiles = 5
     `;
     expect(matchesCornixKeyboardToml(matrixMapToml)).toBe(true);
+
+    // Also verify array-valued matrix_map forms (nested [row, col] arrays and quoted tuple items)
+    const nestedArrayItems50 = EXPECTED_CORNIX_MATRIX.map(
+      ([r, c]) => `[${r}, ${c}]`
+    ).join(",\n        ");
+    const arrayMatrixMapToml = `
+      [layout]
+      rows = 4
+      cols = 14
+      matrix_map = [
+        ${nestedArrayItems50},
+      ]
+      [rmk]
+      num_ble_profiles = 5
+    `;
+    expect(parseKeyboardTomlSummary(arrayMatrixMapToml)).toMatchObject({
+      rows: 4,
+      cols: 14,
+      positions: 50,
+      numBleProfiles: 5,
+    });
+    expect(matchesCornixKeyboardToml(arrayMatrixMapToml)).toBe(true);
+    expect(detectBoardFromRepo({ keyboardToml: arrayMatrixMapToml })?.id).toBe(
+      "cornix-lp"
+    );
+
+    const quotedTupleArrayItems50 = EXPECTED_CORNIX_MATRIX.map(
+      ([r, c]) => `"(${r},${c})"`
+    ).join(", ");
+    const quotedArrayMatrixMapToml = `
+      [layout]
+      rows = 4
+      cols = 14
+      matrix_map = [${quotedTupleArrayItems50}]
+      [rmk]
+      num_ble_profiles = 5
+    `;
+    expect(matchesCornixKeyboardToml(quotedArrayMatrixMapToml)).toBe(true);
+
+    const shortArrayMatrixMapToml = `
+      [layout]
+      rows = 4
+      cols = 14
+      matrix_map = [${EXPECTED_CORNIX_MATRIX.slice(0, 49)
+        .map(([r, c]) => `[${r}, ${c}]`)
+        .join(", ")}]
+      [rmk]
+      num_ble_profiles = 5
+    `;
+    expect(parseKeyboardTomlSummary(shortArrayMatrixMapToml).positions).toBe(49);
+    expect(matchesCornixKeyboardToml(shortArrayMatrixMapToml)).toBe(false);
 
     // End-to-end filesystem read through devServer.readFirmwareModel
     const tmpRepo = await fs.mkdtemp(path.join(os.tmpdir(), "vmk-cornix-toml-"));

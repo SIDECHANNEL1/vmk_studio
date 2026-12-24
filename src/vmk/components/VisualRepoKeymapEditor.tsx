@@ -15,6 +15,8 @@ import {
 import {
   resolveDtsBindingLegend,
   resolveStudioBindingLegend,
+  type KeycapIconId,
+  type KeycapLegendSpec,
 } from "../keycapLegendModel";
 import { KeycapLegend } from "./KeycapLegend";
 import type {
@@ -111,6 +113,48 @@ const STANDARD_BEHAVIORS: Array<{
 
 const INPUT_CLS =
   "h-8 px-2.5 rounded-lg bg-recess border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-accent disabled:opacity-45";
+
+const ICON_3D_LABELS: Record<KeycapIconId, string> = {
+  "vol-up": "VOL+",
+  "vol-dn": "VOL-",
+  mute: "MUTE",
+  play: "PLAY",
+  next: "NEXT",
+  prev: "PREV",
+  "bri-up": "BRI+",
+  "bri-dn": "BRI-",
+  bt: "BT",
+  usb: "USB",
+  "out-tog": "OUT",
+  mouse: "MOUSE",
+  unlock: "UNLK",
+  bootloader: "BOOT",
+  reset: "RST",
+  "cg-swap": "CG",
+  "zoom-in": "ZM+",
+  "zoom-out": "ZM-",
+  "smart-zoom": "ZOOM",
+  "nav-back": "BACK",
+  "nav-fwd": "FWD",
+  "caps-word": "CAPS",
+  repeat: "RPT",
+};
+
+function formatKeycapLegendFor3D(spec: KeycapLegendSpec): string {
+  if (spec.kind === "icon" && spec.icon) {
+    if (spec.icon === "bt") return spec.sub ? `BT${spec.sub}` : "BT";
+    if (spec.icon === "mouse") return spec.sub ? `M${spec.sub}` : "MOUSE";
+    if (spec.icon === "cg-swap") {
+      return spec.sub && spec.sub !== "CG" ? `CG${spec.sub}` : "CG";
+    }
+    return ICON_3D_LABELS[spec.icon];
+  }
+  const text = (spec.text ?? "").trim();
+  if (spec.kind === "muted" && text === "·") {
+    return "∅";
+  }
+  return text || "—";
+}
 
 function KeycodeSelect({
   label,
@@ -383,6 +427,34 @@ export const VisualRepoKeymapEditor = ({
   );
 
   const activeLayer = layers[selectedLayerIdx];
+
+  const active3dLayerBindings = useMemo(() => {
+    if (viewMode === "snapshot") {
+      if (!loadedSnapshot) return [];
+      const layer = loadedSnapshot.layers[selectedLayerIdx];
+      const snapLayerSummaries = loadedSnapshot.layers.map((l, i) => ({
+        id: l.id,
+        name: l.name || `L${i}`,
+      }));
+      return layoutKeys.map((_, idx) => {
+        const b = layer?.bindings[idx];
+        if (!b) return "—";
+        const displayName =
+          loadedSnapshot.behaviors?.[b.behavior_id]?.displayName;
+        const spec = resolveStudioBindingLegend(
+          displayName,
+          b.param1 ?? 0,
+          b.param2 ?? 0,
+          snapLayerSummaries
+        );
+        return formatKeycapLegendFor3D(spec);
+      });
+    }
+    if (!activeLayer || activeLayer.reserved) {
+      return layoutKeys.map(() => "—");
+    }
+    return activeLayer.bindings;
+  }, [viewMode, loadedSnapshot, selectedLayerIdx, activeLayer, layoutKeys]);
 
   const handleKeyClick = (pos: number) => {
     setSelectedModule(null);
@@ -991,7 +1063,7 @@ export const VisualRepoKeymapEditor = ({
             boardId={activeBoard.id}
             selectedPosition={selectedKeyIdx}
             onSelectPosition={handleKeyClick}
-            activeLayerBindings={activeLayer?.bindings}
+            activeLayerBindings={active3dLayerBindings}
           />
         ) : positions.length > 0 ? (
           <PhysicalLayout
