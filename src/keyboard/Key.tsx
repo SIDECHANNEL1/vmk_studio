@@ -13,6 +13,8 @@ interface KeyProps {
   isDiff?: boolean;
   tooltip?: string;
   onClick?: () => void;
+  encoderSide?: "left" | "right";
+  encoderLabel?: string;
 }
 
 interface BehaviorShortName {
@@ -48,6 +50,8 @@ export const Key = ({
   isDiff = false,
   tooltip,
   onClick,
+  encoderSide,
+  encoderLabel,
   children,
 }: PropsWithChildren<KeyProps>) => {
   const pixelWidth = width * oneU - 4;
@@ -65,6 +69,7 @@ export const Key = ({
     <button
       type="button"
       title={tooltip}
+      data-encoder={encoderSide}
       className={`group rounded-[7px] relative flex flex-col justify-center items-center cursor-pointer transition-all duration-150 hover:-translate-y-[1px] overflow-hidden px-2 py-1 select-none ${stateClass} ${diffRing}`}
       style={{
         width: `${pixelWidth}px`,
@@ -72,6 +77,23 @@ export const Key = ({
       }}
       onClick={onClick}
     >
+      {encoderSide && (
+        <span
+          data-encoder-marker={encoderSide}
+          role="img"
+          aria-label={
+            encoderLabel ??
+            `${encoderSide === "left" ? "Left" : "Right"} rotary encoder push switch`
+          }
+          className={`pointer-events-none absolute top-1 left-1 px-1 py-0.5 rounded-[4px] border font-mono text-[7px] font-semibold leading-none tracking-tight ${
+            selected
+              ? "border-white/85 bg-white/15 text-white"
+              : "border-[#FC4C01]/65 bg-[#FC4C01]/10 text-[#FC4C01]"
+          }`}
+        >
+          ENC
+        </span>
+      )}
       {/* Subtle hardware-style corner tick indicator */}
       {badgeKind === "custom" && (
         <span

@@ -1,10 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   CommandJob,
+  FirmwareModel,
   JobKind,
   VmkWorkspacePaths,
   VmkWorkspaceStatus,
 } from "../types";
+import {
+  detectBoardFromProductName,
+  getBoard,
+  listBoards,
+  toucan2Board,
+  type BoardId,
+} from "../boards";
 import {
   cancelCommandJob,
   getJobStatus,
@@ -29,6 +37,9 @@ import {
 interface BuildAndFlashViewProps {
   status: VmkWorkspaceStatus | null;
   customPaths: Partial<VmkWorkspacePaths>;
+  firmwareModel?: FirmwareModel | null;
+  boardId?: BoardId;
+  connectedDeviceName?: string;
   onPathsChanged: (paths: Partial<VmkWorkspacePaths>) => void;
   onRefreshStatus: () => Promise<void>;
 }
@@ -39,9 +50,31 @@ const INPUT_CLS =
 export const BuildAndFlashView = ({
   status,
   customPaths,
+  firmwareModel,
+  boardId,
+  connectedDeviceName,
   onPathsChanged,
   onRefreshStatus,
 }: BuildAndFlashViewProps) => {
+  const detectedBoard = useMemo(() => {
+    if (boardId) return getBoard(boardId) ?? toucan2Board;
+    if (firmwareModel?.boardId) return getBoard(firmwareModel.boardId) ?? toucan2Board;
+    const fromDevice = detectBoardFromProductName(connectedDeviceName);
+    if (fromDevice) return fromDevice;
+    for (const usbName of status?.usbProducts ?? []) {
+      const fromUsb = detectBoardFromProductName(usbName);
+      if (fromUsb) return fromUsb;
+    }
+    return toucan2Board;
+  }, [boardId, firmwareModel?.boardId, connectedDeviceName, status?.usbProducts]);
+
+  const [selectedBoardId, setSelectedBoardId] = useState<BoardId>(detectedBoard.id);
+  useEffect(() => {
+    setSelectedBoardId(detectedBoard.id);
+  }, [detectedBoard.id]);
+
+  const activeBoard = getBoard(selectedBoardId) ?? toucan2Board;
+  const registeredBoards = useMemo(() => listBoards(), []);
   const [showSettings, setShowSettings] = useState(false);
   const [draftPaths, setDraftPaths] = useState<VmkWorkspacePaths>(
     status?.paths ?? {
@@ -159,6 +192,30 @@ export const BuildAndFlashView = ({
               </p>
             </div>
             <div className="flex items-center gap-2">
+              <div
+                data-build-board-selector
+                className="inline-flex items-center rounded-lg bg-surface p-0.5 border border-border text-xs"
+              >
+                {registeredBoards.map((b) => {
+                  const active = b.id === activeBoard.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      data-build-board-option={b.id}
+                      aria-pressed={active}
+                      onClick={() => setSelectedBoardId(b.id)}
+                      className={`h-7 px-2.5 rounded-md font-medium transition-colors ${
+                        active
+                          ? "bg-[#FC4C01] text-white"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {b.name}
+                    </button>
+                  );
+                })}
+              </div>
               <button
                 type="button"
                 onClick={() => onRefreshStatus()}
@@ -226,6 +283,68 @@ export const BuildAndFlashView = ({
                 </button>
               </div>
             </div>
+          )}
+
+          {/* Board-Aware Firmware Contract Banner (for registered RMK/Rynk boards such as Cornix LP) */}
+          {activeBoard.firmware.keyboardToml && (
+            <section
+              data-firmware-contract={activeBoard.id}
+              className="vmk-card rounded-2xl p-5 space-y-3 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-sm text-foreground">
+                    {activeBoard.name} Firmware Source Contract
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-muted font-mono text-[10px] uppercase text-muted-foreground">
+                    {activeBoard.firmware.protocol.toUpperCase()} / RMK
+                  </span>
+                </div>
+                {activeBoard.firmware.contractPendingVerification && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 font-mono text-[10px]">
+                    Sibling firmware contract · not yet on-device verified
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-[11px]">
+                <div className="p-3 rounded-xl bg-recess border border-border space-y-1">
+                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Board Target &amp; keyboard.toml
+                  </div>
+                  <div className="text-foreground">{activeBoard.firmware.boardDir}</div>
+                  <div className="text-muted-foreground">
+                    {activeBoard.firmware.keyboardToml.rows}×
+                    {activeBoard.firmware.keyboardToml.cols} matrix ·{" "}
+                    {activeBoard.firmware.keyboardToml.positions} positions ·{" "}
+                    {activeBoard.firmware.keyboardToml.numBleProfiles} BLE profiles
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-recess border border-border space-y-1">
+                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Build Script &amp; UF2 Artifacts
+                  </div>
+                  <div className="text-foreground">{activeBoard.firmware.build.script}</div>
+                  {activeBoard.firmware.build.artifacts.map((art) => (
+                    <div key={art.half} className="text-muted-foreground truncate">
+                      {art.path} ({art.role}) · {art.checksumPath}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="p-3 rounded-xl bg-recess border border-border space-y-1">
+                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Flash Script &amp; Split Roles
+                  </div>
+                  <div className="text-foreground">{activeBoard.firmware.flash.script}</div>
+                  <div className="text-muted-foreground">
+                    Left: {activeBoard.split.left.role} ({activeBoard.split.left.transports.join("+").toUpperCase()}) · Right:{" "}
+                    {activeBoard.split.right.role} ({activeBoard.split.right.transports.join("+").toUpperCase()})
+                  </div>
+                </div>
+              </div>
+            </section>
           )}
 
           {/* Monochrome 4-Tile Hardware Strip */}

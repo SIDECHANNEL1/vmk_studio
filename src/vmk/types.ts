@@ -1,5 +1,6 @@
 import type { BehaviorBinding } from "@zmkfirmware/zmk-studio-ts-client/keymap";
 import type { GetBehaviorDetailsResponse } from "@zmkfirmware/zmk-studio-ts-client/behaviors";
+import type { BoardId } from "./boards/types";
 
 export interface VmkWorkspacePaths {
   firmwareRepoPath: string;
@@ -219,6 +220,7 @@ export interface EditableRepoFile {
 
 export interface FirmwareModel {
   repoPath: string;
+  boardId?: BoardId;
   customBehaviors: CustomBehaviorDef[];
   holdTap: HoldTapTuning;
   trackpadHardware: TrackpadHardwareTuning;
