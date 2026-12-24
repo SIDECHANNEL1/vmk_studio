@@ -28,10 +28,19 @@ function detectCss3dSupport(): boolean {
 function compactBindingLabel(expr: string | undefined, fallbackIndex: number): string {
   if (!expr) return String(fallbackIndex);
   const cleaned = expr.trim();
+  if (!cleaned) return String(fallbackIndex);
   if (cleaned === "&trans") return "▽";
   if (cleaned === "&none") return "∅";
+  if (!cleaned.startsWith("&")) {
+    return cleaned
+      .replace(/^C_VOLUME_/, "VOL")
+      .replace(/^PAGE_/, "PG")
+      .slice(0, 5);
+  }
   const parts = cleaned.split(/\s+/);
-  const token = parts[parts.length - 1] || String(fallbackIndex);
+  const token =
+    (parts.length > 1 ? parts[parts.length - 1] : parts[0].replace(/^&/, "")) ||
+    String(fallbackIndex);
   return token.replace(/^C_VOLUME_/, "VOL").replace(/^PAGE_/, "PG").slice(0, 5);
 }
 
@@ -315,6 +324,13 @@ export function CornixCase3D({
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("button")) return;
+    if (typeof e.currentTarget.setPointerCapture === "function") {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic events without an active pointer.
+      }
+    }
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -325,6 +341,10 @@ export function CornixCase3D({
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
+    if (e.buttons === 0) {
+      dragRef.current = null;
+      return;
+    }
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
     const nextYaw = Math.max(
@@ -339,7 +359,23 @@ export function CornixCase3D({
     setPitch(nextPitch);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (
+      typeof e.currentTarget.hasPointerCapture === "function" &&
+      typeof e.currentTarget.releasePointerCapture === "function"
+    ) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore if pointer capture was already released.
+      }
+    }
+    dragRef.current = null;
+  };
+
+  const handleLostPointerCapture = () => {
     dragRef.current = null;
   };
 
@@ -432,10 +468,12 @@ export function CornixCase3D({
 
       {/* 3D Viewport Stage */}
       <div
+        data-cornix-3d-stage
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onLostPointerCapture={handleLostPointerCapture}
         className="relative w-full min-h-[250px] py-7 px-4 rounded-xl bg-recess border border-border flex items-center justify-center overflow-hidden cursor-grab active:cursor-grabbing"
         style={{
           perspective: supports3d ? "1100px" : undefined,

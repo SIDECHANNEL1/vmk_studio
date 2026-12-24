@@ -36,8 +36,13 @@ import { BackendContext } from "../vmk/backends/BackendContext";
 import { BackendLockedError } from "../vmk/backends/types";
 import type { KeyAction } from "../vmk/rynk/loader";
 import { RynkActionEditor } from "../vmk/components/RynkActionEditor";
-import { getBoardForLayout } from "../vmk/boards";
+import { getBoardForLayout, type BoardDefinition } from "../vmk/boards";
 import { BoardCase3DPreview } from "../vmk/boards/visuals";
+import {
+  resolveStudioBindingLegend,
+  type KeycapIconId,
+  type KeycapLegendSpec,
+} from "../vmk/keycapLegendModel";
 import { ConfirmDialog, PromptDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import {
@@ -53,6 +58,141 @@ import {
 } from "lucide-react";
 
 type BehaviorMap = Record<number, GetBehaviorDetailsResponse>;
+
+const ICON_3D_LABELS: Record<KeycapIconId, string> = {
+  "vol-up": "VOL+",
+  "vol-dn": "VOL-",
+  mute: "MUTE",
+  play: "PLAY",
+  next: "NEXT",
+  prev: "PREV",
+  "bri-up": "BRI+",
+  "bri-dn": "BRI-",
+  bt: "BT",
+  usb: "USB",
+  "out-tog": "OUT",
+  mouse: "MOUSE",
+  unlock: "UNLK",
+  bootloader: "BOOT",
+  reset: "RST",
+  "cg-swap": "CG",
+  "zoom-in": "ZM+",
+  "zoom-out": "ZM-",
+  "smart-zoom": "ZOOM",
+  "nav-back": "BACK",
+  "nav-fwd": "FWD",
+  "caps-word": "CAPS",
+  repeat: "RPT",
+};
+
+function formatKeycapLegendFor3D(spec: KeycapLegendSpec): string {
+  if (spec.kind === "icon" && spec.icon) {
+    if (spec.icon === "bt") return spec.sub ? `BT${spec.sub}` : "BT";
+    if (spec.icon === "mouse") return spec.sub ? `M${spec.sub}` : "MOUSE";
+    if (spec.icon === "cg-swap") {
+      return spec.sub && spec.sub !== "CG" ? `CG${spec.sub}` : "CG";
+    }
+    return ICON_3D_LABELS[spec.icon];
+  }
+  const text = (spec.text ?? "").trim();
+  if (spec.kind === "muted" && text === "·") {
+    return "∅";
+  }
+  return text || "—";
+}
+
+interface Live3dPositionMap {
+  staticToActive: number[];
+  activeToStatic: Map<number, number>;
+}
+
+function buildLive3dPositionMap(
+  board: BoardDefinition,
+  activeLayout: PhysicalLayout,
+  getMatrixPos?: (keyPosition: number) => { row: number; col: number } | undefined
+): Live3dPositionMap | null {
+  if (activeLayout.keys.length !== board.keys.length) {
+    return null;
+  }
+
+  const activeCount = activeLayout.keys.length;
+  const claimedActive = new Set<number>();
+  const staticToActive = new Array<number | undefined>(board.keys.length);
+
+  if (getMatrixPos) {
+    const activeMatrix = Array.from({ length: activeCount }, (_, idx) =>
+      getMatrixPos(idx)
+    );
+    for (const sk of board.keys) {
+      const matchIdx = activeMatrix.findIndex(
+        (pos, aIdx) =>
+          !claimedActive.has(aIdx) &&
+          pos !== undefined &&
+          pos.row === sk.matrix.row &&
+          pos.col === sk.matrix.col
+      );
+      if (matchIdx >= 0) {
+        staticToActive[sk.index] = matchIdx;
+        claimedActive.add(matchIdx);
+      }
+    }
+  }
+
+  if (claimedActive.size < board.keys.length) {
+    let staticMinX = Infinity;
+    let staticMinY = Infinity;
+    for (const sk of board.keys) {
+      staticMinX = Math.min(staticMinX, sk.x);
+      staticMinY = Math.min(staticMinY, sk.y);
+    }
+
+    let activeMinX = Infinity;
+    let activeMinY = Infinity;
+    for (const ak of activeLayout.keys) {
+      activeMinX = Math.min(activeMinX, ak.x / 100);
+      activeMinY = Math.min(activeMinY, ak.y / 100);
+    }
+
+    for (const sk of board.keys) {
+      if (staticToActive[sk.index] !== undefined) continue;
+      const scx = sk.x - staticMinX + sk.width / 2;
+      const scy = sk.y - staticMinY + sk.height / 2;
+
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let aIdx = 0; aIdx < activeCount; aIdx += 1) {
+        if (claimedActive.has(aIdx)) continue;
+        const ak = activeLayout.keys[aIdx];
+        const acx = ak.x / 100 - activeMinX + ak.width / 200;
+        const acy = ak.y / 100 - activeMinY + ak.height / 200;
+        const dist = Math.hypot(acx - scx, acy - scy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = aIdx;
+        }
+      }
+      if (bestIdx >= 0 && bestDist <= 0.6) {
+        staticToActive[sk.index] = bestIdx;
+        claimedActive.add(bestIdx);
+      }
+    }
+  }
+
+  if (staticToActive.some((idx) => idx === undefined)) {
+    return null;
+  }
+
+  const resolvedStaticToActive = staticToActive as number[];
+  const activeToStatic = new Map<number, number>();
+  resolvedStaticToActive.forEach((activeIdx, staticIdx) => {
+    activeToStatic.set(activeIdx, staticIdx);
+  });
+
+  return {
+    staticToActive: resolvedStaticToActive,
+    activeToStatic,
+  };
+}
 
 export interface KeyboardProps {
   deviceName?: string;
@@ -715,24 +855,85 @@ export default function Keyboard({
 
   const caps = backend?.capabilities;
   const isRynk = backend?.protocol === "rynk";
+  const activePhysicalLayout = layouts?.[selectedPhysicalLayoutIndex];
   const activeLiveBoard = useMemo(() => {
-    const activeLayout = layouts?.[selectedPhysicalLayoutIndex];
-    if (!activeLayout) return undefined;
+    if (!activePhysicalLayout) return undefined;
     return getBoardForLayout(
-      activeLayout.keys.map((k) => ({
+      activePhysicalLayout.keys.map((k) => ({
         x: k.x / 100,
         y: k.y / 100,
         width: k.width / 100,
         height: k.height / 100,
       }))
     );
-  }, [layouts, selectedPhysicalLayoutIndex]);
+  }, [activePhysicalLayout]);
+
+  const live3dPositionMap = useMemo(() => {
+    if (!activeLiveBoard?.visual.has3dCasePreview || !activePhysicalLayout) {
+      return null;
+    }
+    const getMatrixPos =
+      backend?.getKeyMatrixPosition && rynkRevision >= 0
+        ? (idx: number) => backend.getKeyMatrixPosition!(idx)
+        : undefined;
+    return buildLive3dPositionMap(
+      activeLiveBoard,
+      activePhysicalLayout,
+      getMatrixPos
+    );
+  }, [activeLiveBoard, activePhysicalLayout, backend, rynkRevision]);
+
+  const canShowLive3dPreview = Boolean(
+    activeLiveBoard?.visual.has3dCasePreview && live3dPositionMap
+  );
+
+  const live3dLayerBindings = useMemo(() => {
+    if (!keymap || !activeLiveBoard || !live3dPositionMap) return undefined;
+    const layer = keymap.layers[selectedLayerIndex];
+    if (!layer) return undefined;
+    const layerSummaries = keymap.layers.map((l, idx) => ({
+      id: l.id,
+      name: l.name || `L${idx}`,
+    }));
+    return activeLiveBoard.keys.map((staticKey) => {
+      const activeIdx = live3dPositionMap.staticToActive[staticKey.index];
+      const binding =
+        activeIdx !== undefined ? layer.bindings[activeIdx] : undefined;
+      if (!binding) return "—";
+      const behavior = behaviors[binding.behaviorId];
+      const spec = resolveStudioBindingLegend(
+        behavior?.displayName,
+        binding.param1,
+        binding.param2,
+        layerSummaries
+      );
+      return formatKeycapLegendFor3D(spec);
+    });
+  }, [keymap, activeLiveBoard, live3dPositionMap, selectedLayerIndex, behaviors]);
+
+  const selectedLive3dPosition = useMemo(() => {
+    if (selectedKeyPosition === undefined || !live3dPositionMap) {
+      return undefined;
+    }
+    return live3dPositionMap.activeToStatic.get(selectedKeyPosition);
+  }, [selectedKeyPosition, live3dPositionMap]);
+
+  const handleSelectLive3dPosition = useCallback(
+    (staticPositionIndex: number) => {
+      if (!live3dPositionMap) return;
+      const activeIdx = live3dPositionMap.staticToActive[staticPositionIndex];
+      if (activeIdx !== undefined) {
+        setSelectedKeyPosition(activeIdx);
+      }
+    },
+    [live3dPositionMap]
+  );
 
   useEffect(() => {
-    if (!activeLiveBoard?.visual.has3dCasePreview && liveStageView === "3d") {
+    if (!canShowLive3dPreview && liveStageView === "3d") {
       setLiveStageView("2d");
     }
-  }, [activeLiveBoard, liveStageView]);
+  }, [canShowLive3dPreview, liveStageView]);
 
   const handleToggleRynkLock = async () => {
     if (!backend) return;
@@ -1010,11 +1211,12 @@ export default function Keyboard({
       {/* Main Visual Keymap */}
       {layouts && keymap && Object.keys(behaviors).length > 0 ? (
         <div className="vmk-stage-mat p-4 col-start-2 row-start-2 grid items-center justify-center relative min-w-0 min-h-0 overflow-hidden">
-          {liveStageView === "3d" && activeLiveBoard?.visual.has3dCasePreview ? (
+          {liveStageView === "3d" && activeLiveBoard && canShowLive3dPreview ? (
             <BoardCase3DPreview
               boardId={activeLiveBoard.id}
-              selectedPosition={selectedKeyPosition}
-              onSelectPosition={setSelectedKeyPosition}
+              selectedPosition={selectedLive3dPosition}
+              onSelectPosition={handleSelectLive3dPosition}
+              activeLayerBindings={live3dLayerBindings}
             />
           ) : (
             <KeymapComp
@@ -1034,7 +1236,7 @@ export default function Keyboard({
             />
           )}
           <div className="absolute top-3 right-3 flex items-center gap-1.5">
-            {activeLiveBoard?.visual.has3dCasePreview && (
+            {canShowLive3dPreview && (
               <div className="inline-flex rounded-lg bg-surface p-0.5 border border-border text-xs">
                 <button
                   type="button"

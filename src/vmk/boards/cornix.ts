@@ -348,7 +348,10 @@ export function parseKeyboardTomlSummary(
       }
       if (
         section === "layout" &&
-        (key === "positions" || key === "map" || key === "keys") &&
+        (key === "positions" ||
+          key === "map" ||
+          key === "keys" ||
+          key === "matrix_map") &&
         summary.positions === undefined
       ) {
         const openIdx = combined.indexOf("[");

@@ -74,6 +74,9 @@ export const BuildAndFlashView = ({
   }, [detectedBoard.id]);
 
   const activeBoard = getBoard(selectedBoardId) ?? toucan2Board;
+  const isToucanExecutionBoard =
+    activeBoard.id === "toucan2" &&
+    !activeBoard.firmware.contractPendingVerification;
   const registeredBoards = useMemo(() => listBoards(), []);
   const [showSettings, setShowSettings] = useState(false);
   const [draftPaths, setDraftPaths] = useState<VmkWorkspacePaths>(
@@ -136,7 +139,19 @@ export const BuildAndFlashView = ({
     }
   }, [activeJob?.output]);
 
+  useEffect(() => {
+    if (!isToucanExecutionBoard) {
+      setPendingFlash(null);
+    }
+  }, [isToucanExecutionBoard]);
+
   const launchJob = async (kind: JobKind, scriptName?: string) => {
+    if (!isToucanExecutionBoard) {
+      toast.warning(`${activeBoard.name} build & flash execution is not wired yet`, {
+        description: "Select Toucan 2 to run ZMK workspace jobs.",
+      });
+      return;
+    }
     try {
       const job = await startCommandJob({
         kind,
@@ -152,7 +167,7 @@ export const BuildAndFlashView = ({
   };
 
   const handleFlash = (half: "left" | "right") => {
-    if (!status) return;
+    if (!status || !isToucanExecutionBoard) return;
     const bl = status.bootloader;
     if (half === "right" && bl.mounted && bl.detectedHalf === "left") {
       toast.error("Cross-flash blocked", {
@@ -344,6 +359,23 @@ export const BuildAndFlashView = ({
                   </div>
                 </div>
               </div>
+
+              {!isToucanExecutionBoard && (
+                <div
+                  data-contract-execution-guard={activeBoard.id}
+                  className="flex items-start gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px]"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Contract preview only: workspace host tests, UF2 build dispatch (
+                    <code className="font-mono">{activeBoard.firmware.build.script}</code>
+                    ), and artifact inspection/flashing (
+                    <code className="font-mono">{activeBoard.firmware.flash.script}</code>
+                    ) are disabled while {activeBoard.name} is selected so Toucan 2 UF2 images cannot be built or cross-flashed. Switch to{" "}
+                    <strong>Toucan 2</strong> above to run active ZMK workspace jobs.
+                  </span>
+                </div>
+              )}
             </section>
           )}
 
@@ -440,7 +472,7 @@ export const BuildAndFlashView = ({
                 </span>
                 <button
                   type="button"
-                  disabled={isRunning || !status?.repoExists}
+                  disabled={!isToucanExecutionBoard || isRunning || !status?.repoExists}
                   onClick={() => launchJob("helper-build-install")}
                   className="h-6 px-2 rounded-md bg-recess border border-border text-[11px] font-medium text-foreground hover:border-[#FC4C01] disabled:opacity-35 shrink-0"
                 >
@@ -460,7 +492,7 @@ export const BuildAndFlashView = ({
                 </div>
                 <button
                   type="button"
-                  disabled={isRunning || !status?.repoExists}
+                  disabled={!isToucanExecutionBoard || isRunning || !status?.repoExists}
                   onClick={() => launchJob("test-host")}
                   className="h-8 px-3.5 rounded-lg bg-foreground text-background text-xs font-medium hover:opacity-90 disabled:opacity-35"
                 >
@@ -476,7 +508,7 @@ export const BuildAndFlashView = ({
                     <button
                       key={script}
                       type="button"
-                      disabled={isRunning}
+                      disabled={!isToucanExecutionBoard || isRunning}
                       onClick={() => launchJob("test-single", script)}
                       className="h-6 px-2 rounded-md bg-recess border border-border text-muted-foreground hover:text-foreground hover:border-foreground/25 font-mono text-[11px] disabled:opacity-35"
                     >
@@ -496,7 +528,7 @@ export const BuildAndFlashView = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={isRunning || !status?.repoExists}
+                    disabled={!isToucanExecutionBoard || isRunning || !status?.repoExists}
                     onClick={() => launchJob("verify-build")}
                     className="h-8 px-3 rounded-lg bg-recess border border-border text-xs font-medium text-foreground hover:bg-muted disabled:opacity-35"
                   >
@@ -504,7 +536,12 @@ export const BuildAndFlashView = ({
                   </button>
                   <button
                     type="button"
-                    disabled={isRunning || !status?.repoExists || !status?.zmkAppExists}
+                    disabled={
+                      !isToucanExecutionBoard ||
+                      isRunning ||
+                      !status?.repoExists ||
+                      !status?.zmkAppExists
+                    }
                     onClick={() => launchJob("build-firmware")}
                     className="h-8 px-3.5 rounded-lg bg-[#FC4C01] text-white text-xs font-medium hover:opacity-90 disabled:opacity-35"
                   >
@@ -513,7 +550,19 @@ export const BuildAndFlashView = ({
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                Compiles <code>toucan_left_zg_studio.uf2</code> and <code>toucan_right.uf2</code> via <code>scripts/build.sh</code> with SHA-256 verification.
+                {isToucanExecutionBoard ? (
+                  <>
+                    Compiles <code>toucan_left_zg_studio.uf2</code> and{" "}
+                    <code>toucan_right.uf2</code> via <code>scripts/build.sh</code>{" "}
+                    with SHA-256 verification.
+                  </>
+                ) : (
+                  <>
+                    Disabled for {activeBoard.name}: backend dispatch currently targets
+                    Toucan 2 (<code>scripts/build.sh</code>) rather than{" "}
+                    <code>{activeBoard.firmware.build.script}</code>.
+                  </>
+                )}
               </p>
             </section>
           </div>
@@ -534,9 +583,13 @@ export const BuildAndFlashView = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               {(["left", "right"] as const).map((half) => {
-                const art = status?.artifacts[half];
+                const art = isToucanExecutionBoard ? status?.artifacts[half] : undefined;
+                const contractArtifact = activeBoard.firmware.build.artifacts.find(
+                  (a) => a.half === half
+                );
                 const lastFlash = art?.lastFlash;
                 const mismatchWarning =
+                  isToucanExecutionBoard &&
                   status?.bootloader.mounted &&
                   ((half === "right" && status.bootloader.detectedHalf === "left") ||
                     (half === "left" && status.bootloader.detectedHalf === "right_or_other"));
@@ -554,9 +607,11 @@ export const BuildAndFlashView = ({
                           {half === "left" ? "Left Half" : "Right Half"}
                         </div>
                         <div className="text-[11px] text-muted-foreground truncate">
-                          {half === "left"
-                            ? "Main keyboard · USB & Bluetooth"
-                            : "Trackpad side · Wireless split"}
+                          {isToucanExecutionBoard
+                            ? half === "left"
+                              ? "Main keyboard · USB & Bluetooth"
+                              : "Trackpad side · Wireless split"
+                            : activeBoard.split[half].summary}
                         </div>
                       </div>
                       {art?.exists && lastFlash ? (
@@ -578,7 +633,16 @@ export const BuildAndFlashView = ({
                       ) : null}
                     </div>
 
-                    {art?.exists ? (
+                    {!isToucanExecutionBoard ? (
+                      <div className="text-xs text-muted-foreground">
+                        Target artifact{" "}
+                        <code className="font-mono">
+                          {contractArtifact?.path ?? `${half}.uf2`}
+                        </code>{" "}
+                        is not inspected or flashed until {activeBoard.name} runtime dispatch
+                        is wired.
+                      </div>
+                    ) : art?.exists ? (
                       <div className="font-mono text-[11px] space-y-0.5 text-muted-foreground">
                         <div className="truncate text-foreground/85">
                           {art.name}.uf2 · {art.bytes?.toLocaleString()} bytes
@@ -615,7 +679,7 @@ export const BuildAndFlashView = ({
 
                     <button
                       type="button"
-                      disabled={isRunning || !art?.exists}
+                      disabled={!isToucanExecutionBoard || isRunning || !art?.exists}
                       onClick={() => handleFlash(half)}
                       className={`w-full h-8 rounded-lg font-medium text-xs transition-opacity disabled:opacity-35 ${
                         half === "left"
