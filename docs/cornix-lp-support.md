@@ -143,10 +143,10 @@ Unlike Toucan 2's Choc v1 pitch (`18 × 17 mm`), Cornix LP uses MX switch spacin
 - **Contract-level / not yet hardware-verified**:
   - Physical Cornix LP hardware was not connected during implementation; USB/BLE transport enumeration and bootloader volume markers have not been tested on a physical Cornix LP unit.
   - The RMK firmware directory (`examples/use_rust/cornix/`), `scripts/build-uf2.sh`, `scripts/flash-uf2.sh`, and `dist/cornix_{left,right}.uf2` artifacts are coded against the sibling firmware unit's contract and surfaced as contract metadata in `BuildAndFlashView` rather than executed as live shell jobs.
-  - Rotary CW/CCW encoder step bindings are displayed from the board specification; live Rynk rotary-encoder action editing (separate from the editable push switches at positions `30` and `31`) awaits protocol-level encoder RPC exposure in `rynk-wasm`.
+  - Rotary CW/CCW encoder actions are editable live through `EncoderRotationEditor`, which uses the `get_encoder` / `set_encoder` commands already exposed by `rynk-wasm`; the push switches at positions `30` and `31` stay in the ordinary key editor.
 
 ## Open Items
 
 1. **On-device validation**: connect a flashed Cornix LP running the sibling RMK/Rynk firmware over USB and BLE to verify `DeviceInfo.product_name`, embedded `GetLayout` variants vs fallback projection, and key writes on hardware.
 2. **Runtime build/flash job wiring**: once `examples/use_rust/cornix/scripts/build-uf2.sh` and `scripts/flash-uf2.sh` land in the firmware repository, wire Cornix UF2 artifact inspection and bootloader central-half marker checks in `vmk-dev-plugin.ts` and `src-tauri/src/vmk.rs`.
-3. **Live rotary CW/CCW binding editor**: when `rynk-wasm` exposes `get_encoder` / `set_encoder` commands, extend `RynkActionEditor` so CW/CCW rotation actions can be edited live alongside the push-switch bindings at indices `30` and `31`.
+3. **Live rotary CW/CCW binding editor**: wired for Rynk firmware that reports encoders (`capabilities.supportsEncoderActions`); still to be exercised on a physical Cornix LP unit.

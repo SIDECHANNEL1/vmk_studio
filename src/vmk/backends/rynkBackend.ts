@@ -12,6 +12,7 @@ import {
   type ConnectionStatus,
   type DeviceCapabilities,
   type DeviceInfo,
+  type EncoderAction,
   type HidKeyCode,
   type KeyAction,
   type LayoutInfo,
@@ -53,6 +54,8 @@ export interface RynkClientLike {
   lock(): Promise<void>;
   get_layout(): Promise<LayoutInfo>;
   get_key(layer: number, row: number, col: number): Promise<KeyAction>;
+  get_encoder?(encoderId: number, layer: number): Promise<EncoderAction>;
+  set_encoder?(encoderId: number, layer: number, action: EncoderAction): Promise<void>;
   set_key(layer: number, row: number, col: number, action: KeyAction): Promise<void>;
   read_all_keymap(): Promise<KeyAction[]>;
   get_current_layer(): Promise<number>;
@@ -194,6 +197,10 @@ export class RynkFirmwareBackend implements FirmwareBackend {
       numRows: params.caps.num_rows,
       numCols: params.caps.num_cols,
       numEncoders: params.caps.num_encoders,
+      supportsEncoderActions:
+        params.caps.num_encoders > 0 &&
+        typeof params.client.get_encoder === "function" &&
+        typeof params.client.set_encoder === "function",
       maxCombos: params.caps.max_combos,
       maxMacros: params.caps.max_macros,
       maxMorses: params.caps.max_morses,
@@ -515,6 +522,37 @@ export class RynkFirmwareBackend implements FirmwareBackend {
       pos.col;
     this.flatActions[flatIdx] = action;
     return rynkKeyActionToBehaviorBinding(action, this.extraByteMap);
+  }
+
+  async getRynkEncoderAction(layerIndex: number, encoderId: number): Promise<EncoderAction> {
+    if (!this.client.get_encoder) {
+      throw new Error("Firmware does not expose encoder actions");
+    }
+    return this.client.get_encoder(encoderId, layerIndex);
+  }
+
+  async setRynkEncoderAction(
+    layerIndex: number,
+    encoderId: number,
+    action: EncoderAction
+  ): Promise<void> {
+    if (!this.client.set_encoder) {
+      throw new Error("Firmware does not expose encoder actions");
+    }
+    try {
+      await this.client.set_encoder(encoderId, layerIndex, action);
+    } catch (err) {
+      if (isRynkLockedError(err)) {
+        try {
+          const status = await this.getLockStatus();
+          for (const l of this.listeners) l.onLockStatusChanged?.(status);
+        } catch {
+          // ignore secondary lock status fetch error
+        }
+        throw new BackendLockedError();
+      }
+      throw err;
+    }
   }
 
   async setBinding(

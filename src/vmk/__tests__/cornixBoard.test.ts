@@ -29,7 +29,7 @@ import {
 import { BUNDLE_FILES, buildFirmwareModel, type FirmwareBundle } from "../firmwareOps";
 import { buildRynkProjectedLayouts } from "../rynk/adapter";
 import { RynkFirmwareBackend, type RynkClientLike } from "../backends/rynkBackend";
-import type { DeviceCapabilities, DeviceInfo, KeyAction } from "../rynk/loader";
+import type { DeviceCapabilities, DeviceInfo, EncoderAction, KeyAction } from "../rynk/loader";
 import * as devServer from "../../../scripts/vmk-dev-plugin";
 
 // Expected 50 [x, y, width, height, r, rx, ry] values in 1u units / degrees from reference/cornix-layouts.dtsi
@@ -492,6 +492,65 @@ describe("Rynk adapter and RynkFirmwareBackend Cornix LP support", () => {
       ]);
       expect(backend.getRynkAction(0, 30)).toEqual(nextLeftEncAction);
       expect(backend.getRynkAction(0, 31)).toEqual(nextRightEncAction);
+    } finally {
+      await backend.disconnect();
+    }
+  });
+
+  it("reads and writes the two EC11 rotation actions through the Rynk encoder commands", async () => {
+    const encoderMap: EncoderAction[] = [
+      { clockwise: { Single: { Key: { Consumer: "VolumeIncrement" } } }, counter_clockwise: { Single: { Key: { Consumer: "VolumeDecrement" } } } },
+      { clockwise: { Single: { Key: { Hid: "PageUp" } } }, counter_clockwise: { Single: { Key: { Hid: "PageDown" } } } },
+    ];
+    const calls: Array<{ encoderId: number; layer: number; action: EncoderAction }> = [];
+
+    const mockClient: RynkClientLike = {
+      get_version: async () => ({ major: 0, minor: 3 }),
+      get_capabilities: async () => CORNIX_CAPS,
+      get_device_info: async () => CORNIX_DEVICE_INFO,
+      get_lock_status: async () => ({ locked: false, unlocking: false, remaining_keys: 0, key_positions: [] }),
+      unlock_poll: async () => ({ locked: false, unlocking: false, remaining_keys: 0, key_positions: [] }),
+      lock: async () => {},
+      get_layout: async () => ({ default_variant: 0, variants: [] }),
+      get_key: async () => "Transparent",
+      set_key: async () => {},
+      read_all_keymap: async () => [],
+      get_encoder: async (encoderId, layer) => {
+        expect(layer).toBe(0);
+        return encoderMap[encoderId];
+      },
+      set_encoder: async (encoderId, layer, action) => {
+        calls.push({ encoderId, layer, action });
+        encoderMap[encoderId] = action;
+      },
+      get_current_layer: async () => 0,
+      get_default_layer: async () => 0,
+      get_wpm: async () => 0,
+      get_battery_status: async () => "Unavailable",
+      get_connection_status: async () => ({ usb: "Configured", ble: [], selected: 0, preferred: "Usb" }),
+      storage_reset: async () => {},
+      next_topic: () => new Promise(() => {}),
+    };
+
+    const backend = await RynkFirmwareBackend.fromClient(mockClient, {
+      transportLabel: "WebHID",
+      fallbackLabel: "Cornix LP",
+      closeLink: async () => {},
+    });
+
+    try {
+      expect(backend.capabilities.supportsEncoderActions).toBe(true);
+
+      const left = await backend.getRynkEncoderAction!(0, 0);
+      expect(left.clockwise).toEqual({ Single: { Key: { Consumer: "VolumeIncrement" } } });
+
+      const next: EncoderAction = {
+        clockwise: { Single: { Key: { Consumer: "VolumeIncrement" } } },
+        counter_clockwise: { Single: { Key: { Consumer: "VolumeDecrement" } } },
+      };
+      await backend.setRynkEncoderAction!(0, 1, next);
+      expect(calls).toEqual([{ encoderId: 1, layer: 0, action: next }]);
+      expect(encoderMap[1]).toEqual(next);
     } finally {
       await backend.disconnect();
     }
