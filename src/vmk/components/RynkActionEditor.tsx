@@ -58,6 +58,7 @@ type EditorKind =
   | "kbctrl"
   | "special"
   | "user"
+  | "bledisc"
   | "light"
   | "transparent"
   | "none";
@@ -117,6 +118,7 @@ function classifyKind(action: KeyAction): EditorKind {
   if ("KeyboardControl" in s) return "kbctrl";
   if ("Special" in s) return "special";
   if ("User" in s) return "user";
+  if ("BleDisconnect" in s) return "bledisc";
   if ("Light" in s) return "light";
   return "none";
 }
@@ -385,6 +387,9 @@ export const RynkActionEditor = ({
       case "user":
         onActionChanged({ Single: { User: 0 } });
         break;
+      case "bledisc":
+        onActionChanged({ Single: { BleDisconnect: 0 } });
+        break;
       case "light":
         onActionChanged({ Single: { Light: "RgbTog" } });
         break;
@@ -468,6 +473,14 @@ export const RynkActionEditor = ({
     typeof action.Single === "object" &&
     "User" in action.Single
       ? action.Single.User
+      : 0;
+
+  const currentBleDisconnectProfile =
+    typeof action === "object" &&
+    "Single" in action &&
+    typeof action.Single === "object" &&
+    "BleDisconnect" in action.Single
+      ? action.Single.BleDisconnect
       : 0;
 
   return (
@@ -554,6 +567,7 @@ export const RynkActionEditor = ({
               Morse ({capabilities.maxMorses ?? 0} slots)
             </option>
             <option value="user">User Key</option>
+            <option value="bledisc">BLE Disconnect</option>
             <option value="light">Light Control</option>
             <option value="transparent">Transparent</option>
             <option value="none">None</option>
@@ -967,6 +981,29 @@ export const RynkActionEditor = ({
           />
           <span className="opacity-65">
             Used by Rust VMK for BLE profile selection, output toggle, and split reset.
+          </span>
+        </div>
+      ) : selectedKind === "bledisc" ? (
+        <div className="flex items-center gap-2 text-xs">
+          <label className="opacity-75">BLE profile:</label>
+          <input
+            type="number"
+            min={0}
+            max={4}
+            aria-label="BLE profile to disconnect"
+            disabled={isGuarded}
+            value={currentBleDisconnectProfile}
+            onChange={(e) =>
+              onActionChanged({
+                Single: {
+                  BleDisconnect: Math.max(0, Math.min(4, Number(e.target.value) || 0)),
+                },
+              })
+            }
+            className="h-8 w-24 px-2 font-mono rounded bg-base-100 border border-base-300 disabled:opacity-50"
+          />
+          <span className="opacity-65">
+            One press disconnects that profile&apos;s host and keeps the bond (ZMK BT_DISC).
           </span>
         </div>
       ) : selectedKind === "light" ? (
