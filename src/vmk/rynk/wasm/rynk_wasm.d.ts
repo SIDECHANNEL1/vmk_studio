@@ -32,7 +32,7 @@ export interface Rect {
 /**
  * A single basic action that a keyboard can execute.
  */
-export type Action = "No" | { Key: KeyCode } | { Modifier: ModifierCombination } | { KeyWithModifier: [HidKeyCode, ModifierCombination] } | { LayerOn: number } | { LayerOnWithModifier: [number, ModifierCombination] } | { LayerOff: number } | { LayerToggle: number } | { DefaultLayer: number } | { LayerToggleOnly: number } | "TriLayerLower" | "TriLayerUpper" | { TriggerMacro: number } | { OneShotLayer: number } | { OneShotModifier: ModifierCombination } | { OneShotKey: HidKeyCode } | { Light: LightAction } | { KeyboardControl: KeyboardAction } | { Special: SpecialKey } | { User: number } | { PersistentDefaultLayer: number } | { Steno: StenoKey };
+export type Action = "No" | { Key: KeyCode } | { Modifier: ModifierCombination } | { KeyWithModifier: [HidKeyCode, ModifierCombination] } | { LayerOn: number } | { LayerOnWithModifier: [number, ModifierCombination] } | { LayerOff: number } | { LayerToggle: number } | { DefaultLayer: number } | { LayerToggleOnly: number } | "TriLayerLower" | "TriLayerUpper" | { TriggerMacro: number } | { OneShotLayer: number } | { OneShotModifier: ModifierCombination } | { OneShotKey: HidKeyCode } | { Light: LightAction } | { KeyboardControl: KeyboardAction } | { Special: SpecialKey } | { User: number } | { PersistentDefaultLayer: number } | { Steno: StenoKey } | { BleDisconnect: number };
 
 /**
  * A single steno key, identified by its position (0..=63) in the canonical
@@ -845,8 +845,8 @@ export interface InitOutput {
     readonly rynkclient_write_all_keymap: (a: number, b: number, c: number) => any;
     readonly rynkclient_write_all_morses: (a: number, b: number, c: number) => any;
     readonly rynkclient_write_macro: (a: number, b: number, c: number, d: number) => any;
-    readonly wasm_bindgen_642e95931e59e244___convert__closures_____invoke___js_sys_ff3f926b1709d54a___Function_fn_wasm_bindgen_642e95931e59e244___JsValue_____wasm_bindgen_642e95931e59e244___sys__Undefined___js_sys_ff3f926b1709d54a___Function_fn_wasm_bindgen_642e95931e59e244___JsValue_____wasm_bindgen_642e95931e59e244___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen_642e95931e59e244___convert__closures_____invoke___wasm_bindgen_642e95931e59e244___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_642e95931e59e244___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_99ddcd73d58bb187___convert__closures_____invoke___js_sys_f70d5e6c2e1bc8e8___Function_fn_wasm_bindgen_99ddcd73d58bb187___JsValue_____wasm_bindgen_99ddcd73d58bb187___sys__Undefined___js_sys_f70d5e6c2e1bc8e8___Function_fn_wasm_bindgen_99ddcd73d58bb187___JsValue_____wasm_bindgen_99ddcd73d58bb187___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_99ddcd73d58bb187___convert__closures_____invoke___wasm_bindgen_99ddcd73d58bb187___JsValue__core_37adf5fa73ae8b92___result__Result_____wasm_bindgen_99ddcd73d58bb187___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
