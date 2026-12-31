@@ -204,7 +204,7 @@ function createSimulatedRynkLink(opts: SimOptions = {}) {
   const bulkSupported = opts.bulkTransferSupported ?? true;
   const layoutBlob = opts.layoutBlob ?? new Uint8Array(0);
   const protocolMajor = opts.protocolMajor ?? 0;
-  const protocolMinor = opts.protocolMinor ?? 3;
+  const protocolMinor = opts.protocolMinor ?? 4;
   const unlockKeys = opts.unlockKeys ?? [
     [0, 0],
     [0, 1],
@@ -528,7 +528,7 @@ describe("rynk-wasm runtime & protocol end-to-end", () => {
       expect(backend.protocol).toBe("rynk");
       expect(backend.info.name).toBe("Toucan 2 Rynk");
       expect(backend.info.firmwareVersion).toBe("RMK 0.8.1");
-      expect(backend.info.protocolVersion).toBe("Rynk v0.3");
+      expect(backend.info.protocolVersion).toBe("Rynk v0.4");
       expect(backend.capabilities.supportsExplicitSave).toBe(false);
       expect(backend.capabilities.supportsLiveReadWhileLocked).toBe(true);
       expect(backend.capabilities.supportsLockPoll).toBe(true);
@@ -785,6 +785,7 @@ describe("Rynk adapter, layout fallbacks, and ZMK/Rynk backend capability parity
       { Single: { LayerOn: 2 } },
       { Single: { LayerToggle: 3 } },
       { Single: { User: 4 } },
+      { Single: { BleDisconnect: 1 } },
       { Single: { KeyboardControl: "Bootloader" } },
       { Single: { KeyboardControl: "SwapCtrlGuiToggle" } },
       { Morse: 1 },
@@ -882,7 +883,7 @@ describe("Rynk adapter, layout fallbacks, and ZMK/Rynk backend capability parity
 
     // Verify RynkFirmwareBackend.fromClient works with a mock RynkClientLike too.
     const mockClient: RynkClientLike = {
-      get_version: async () => ({ major: 0, minor: 3 }),
+      get_version: async () => ({ major: 0, minor: 4 }),
       get_capabilities: async () => ({
         num_layers: 1,
         num_rows: 1,

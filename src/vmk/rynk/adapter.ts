@@ -58,6 +58,7 @@ export const RYNK_BEHAVIOR_ID = {
   CLEAR_STORAGE: 32,
   COMBO_CONTROL: 33,
   STENO: 34,
+  BLE_DISCONNECT: 35,
   LAYER_WITH_MOD: 35,
 } as const;
 
@@ -460,6 +461,10 @@ function rynkActionToBehaviorBinding(
   if ("User" in action) {
     return { behaviorId: RYNK_BEHAVIOR_ID.USER, param1: action.User, param2: 0 };
   }
+  if ("BleDisconnect" in action) {
+    // 一度きりの BLE ホスト切断。プロファイル番号を param1 に持つ。
+    return { behaviorId: RYNK_BEHAVIOR_ID.BLE_DISCONNECT, param1: action.BleDisconnect, param2: 0 };
+  }
   if ("Light" in action) {
     return { behaviorId: RYNK_BEHAVIOR_ID.LIGHT, param1: 0, param2: 0 };
   }
@@ -575,6 +580,8 @@ export function behaviorBindingToRynkKeyAction(
       return { Morse: binding.param1 & 0xff };
     case RYNK_BEHAVIOR_ID.USER:
       return { Single: { User: binding.param1 & 0xff } };
+    case RYNK_BEHAVIOR_ID.BLE_DISCONNECT:
+      return { Single: { BleDisconnect: binding.param1 & 0xff } };
     case RYNK_BEHAVIOR_ID.BOOTLOADER:
       return { Single: { KeyboardControl: "Bootloader" } };
     case RYNK_BEHAVIOR_ID.RESET:
@@ -677,6 +684,7 @@ export function formatRynkActionSummary(action: Action): string {
   if ("Light" in action) return `Light::${action.Light}`;
   if ("Special" in action) return `Special::${action.Special}`;
   if ("User" in action) return `User(${action.User})`;
+  if ("BleDisconnect" in action) return `BleDisconnect(${action.BleDisconnect})`;
   if ("Steno" in action) return `Steno::${action.Steno}`;
   return "Unknown";
 }
