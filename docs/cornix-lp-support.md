@@ -93,7 +93,7 @@ Build and Flash in the web app is gated on the desktop app (`src/components/Conn
 
 **Where the wiring stands**: the flash job (`src-tauri/src/vmk.rs`, job kinds `flash-left` / `flash-right`) now takes the per-half artifact base names from the caller (`artifactNames`, defaulting to `toucan_left_zg_studio` / `toucan_right`), and the build job takes `buildScript` plus `buildCwd` (defaulting to `scripts/build.sh` in the repo root). The dev-server twin in `scripts/vmk-dev-plugin.ts` accepts the same options, so both paths resolve the board's UF2 the same way.
 
-**Still open**: the Build & Flash view and `vmk_get_workspace_status` are not board-aware yet. The view keeps execution gated to Toucan 2 and the status call inspects the Toucan artifact names, so a Cornix UF2 is neither inspected nor flashed from the desktop app until both take the active board's `firmware.artifacts`. Flashing Cornix halves from a shell with `scripts/flash-uf2.sh` is unaffected.
+**Board-aware inspection and flashing**: `vmk_get_workspace_status` takes the same `artifactNames`, the Build & Flash view refetches the status with the active board's names and enables the flash buttons from that board's `build.artifacts` entry, so a Cornix LP UF2 is inspected and flashed from the desktop app without a shell. Workspace host tests and UF2 build dispatch stay gated to Toucan 2, so those jobs never run against another board's checkout.
 
 ---
 
