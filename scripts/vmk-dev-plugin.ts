@@ -327,7 +327,8 @@ async function checkHelperStatus(): Promise<{ installed: boolean; running: boole
 }
 
 async function getWorkspaceStatus(
-  partial?: Partial<VmkWorkspacePaths>
+  partial?: Partial<VmkWorkspacePaths>,
+  artifactNames?: { left: string; right: string }
 ): Promise<VmkWorkspaceStatus> {
   const paths = mergePaths(partial);
   const repoExists = await fileExists(paths.firmwareRepoPath);
@@ -377,9 +378,11 @@ async function getWorkspaceStatus(
     }
   }
 
+  // ボード登録の artifacts 名が来ていればそちらを検査する。無ければ Toucan 2。
+  const names = artifactNames ?? { left: "toucan_left_zg_studio", right: "toucan_right" };
   const [left, right, bootloader, usbProducts, helper] = await Promise.all([
-    inspectArtifact(paths.firmwareRepoPath, "toucan_left_zg_studio", "left", paths.backupsDir),
-    inspectArtifact(paths.firmwareRepoPath, "toucan_right", "right", paths.backupsDir),
+    inspectArtifact(paths.firmwareRepoPath, names.left, "left", paths.backupsDir),
+    inspectArtifact(paths.firmwareRepoPath, names.right, "right", paths.backupsDir),
     inspectBootloader(),
     listUsbProducts(),
     checkHelperStatus(),
@@ -681,8 +684,11 @@ export function vmkDevPlugin(): Plugin {
 
         try {
           if (endpoint === "status" && req.method === "POST") {
-            const body = await readJsonBody<Partial<VmkWorkspacePaths>>(req);
-            return sendJson(res, 200, await getWorkspaceStatus(body));
+            const body = await readJsonBody<
+              Partial<VmkWorkspacePaths> & { artifactNames?: { left: string; right: string } }
+            >(req);
+            const { artifactNames, ...paths } = body;
+            return sendJson(res, 200, await getWorkspaceStatus(paths, artifactNames));
           }
 
           if (endpoint === "firmware-model" && req.method === "POST") {
