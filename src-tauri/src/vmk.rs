@@ -183,6 +183,25 @@ pub struct CommandJob {
     pub output: String,
 }
 
+/// UF2 artifact base names (file stem without `.uf2`) for each half. The board
+/// registry in the studio front end supplies them; the Toucan 2 names are the
+/// fallback for callers that do not send any.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobArtifactNames {
+    pub left: String,
+    pub right: String,
+}
+
+impl Default for JobArtifactNames {
+    fn default() -> Self {
+        Self {
+            left: "toucan_left_zg_studio".into(),
+            right: "toucan_right".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartJobOptions {
@@ -190,6 +209,12 @@ pub struct StartJobOptions {
     pub script_name: Option<String>,
     pub paths: Option<PartialWorkspacePaths>,
     pub wait_seconds: Option<u64>,
+    /// Per-half UF2 artifact names from the active board definition.
+    pub artifact_names: Option<JobArtifactNames>,
+    /// Build script path, relative to `build_cwd` (defaults to the Toucan 2 `scripts/build.sh`).
+    pub build_script: Option<String>,
+    /// Working directory for the build script, relative to the firmware repo.
+    pub build_cwd: Option<String>,
 }
 
 struct RunningJob {
@@ -517,6 +542,7 @@ fn run_git_stdout(repo: &Path, args: &[&str]) -> Option<String> {
 #[command]
 pub async fn vmk_get_workspace_status(
     paths: Option<PartialWorkspacePaths>,
+    artifact_names: Option<JobArtifactNames>,
 ) -> Result<VmkWorkspaceStatus, String> {
     let resolved = merge_paths(paths);
     let repo = PathBuf::from(&resolved.firmware_repo_path);
@@ -563,8 +589,9 @@ pub async fn vmk_get_workspace_status(
     }
 
     let backups_dir = PathBuf::from(&resolved.backups_dir);
-    let left = inspect_artifact(&repo, "toucan_left_zg_studio", "left", Some(&backups_dir));
-    let right = inspect_artifact(&repo, "toucan_right", "right", Some(&backups_dir));
+    let names = artifact_names.unwrap_or_default();
+    let left = inspect_artifact(&repo, &names.left, "left", Some(&backups_dir));
+    let right = inspect_artifact(&repo, &names.right, "right", Some(&backups_dir));
     let bootloader = inspect_bootloader();
     let usb_products = list_usb_products();
     let usb_keyboard_connected = usb_products
@@ -1045,14 +1072,25 @@ pub async fn vmk_start_job(
                 extra_env,
             )
         }
-        "build-firmware" => spawn_job_thread(
-            Arc::clone(&state.jobs),
-            options.kind,
-            "sh".into(),
-            vec!["scripts/build.sh".into()],
-            repo,
-            extra_env,
-        ),
+        "build-firmware" => {
+            let script = options
+                .build_script
+                .clone()
+                .unwrap_or_else(|| "scripts/build.sh".into());
+            let cwd = options
+                .build_cwd
+                .clone()
+                .map(|dir| repo.join(dir))
+                .unwrap_or_else(|| repo.clone());
+            spawn_job_thread(
+                Arc::clone(&state.jobs),
+                options.kind,
+                "sh".into(),
+                vec![script],
+                cwd,
+                extra_env,
+            )
+        }
         "verify-build" => spawn_job_thread(
             Arc::clone(&state.jobs),
             options.kind,
@@ -1079,13 +1117,10 @@ pub async fn vmk_start_job(
             if !script.exists() {
                 return Err(format!("Flash helper not found: {}", script.display()));
             }
+            let names = options.artifact_names.clone().unwrap_or_default();
             let art = inspect_artifact(
                 &repo,
-                if is_left {
-                    "toucan_left_zg_studio"
-                } else {
-                    "toucan_right"
-                },
+                if is_left { &names.left } else { &names.right },
                 if is_left { "left" } else { "right" },
                 None,
             );
@@ -1112,7 +1147,7 @@ pub async fn vmk_start_job(
                 wait_sec.to_string(),
             ];
             if !is_left {
-                let left_art = inspect_artifact(&repo, "toucan_left_zg_studio", "left", None);
+                let left_art = inspect_artifact(&repo, &names.left, "left", None);
                 if left_art.exists {
                     args.push("--left-image".into());
                     args.push(left_art.path);

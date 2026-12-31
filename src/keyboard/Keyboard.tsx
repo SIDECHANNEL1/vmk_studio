@@ -35,6 +35,7 @@ import { readSnapshot, saveSnapshot } from "../vmk/api";
 import { BackendContext } from "../vmk/backends/BackendContext";
 import { BackendLockedError } from "../vmk/backends/types";
 import type { KeyAction } from "../vmk/rynk/loader";
+import { EncoderRotationEditor } from "../vmk/components/EncoderRotationEditor";
 import { RynkActionEditor } from "../vmk/components/RynkActionEditor";
 import { getBoardForLayout, type BoardDefinition } from "../vmk/boards";
 import { BoardCase3DPreview } from "../vmk/boards/visuals";
@@ -868,6 +869,16 @@ export default function Keyboard({
     );
   }, [activePhysicalLayout]);
 
+  const selectedEncoder = useMemo(() => {
+    if (!activeLiveBoard || selectedKeyPosition === undefined) return undefined;
+    const index = activeLiveBoard.encoders.findIndex(
+      (encoder) => encoder.positionIndex === selectedKeyPosition
+    );
+    if (index < 0) return undefined;
+    const encoder = activeLiveBoard.encoders[index];
+    return { encoder, encoderId: encoder.rynkId ?? index };
+  }, [activeLiveBoard, selectedKeyPosition]);
+
   const live3dPositionMap = useMemo(() => {
     if (!activeLiveBoard?.visual.has3dCasePreview || !activePhysicalLayout) {
       return null;
@@ -1293,6 +1304,24 @@ export default function Keyboard({
 
       {/* Bottom Key Binding Editor */}
       <div className="p-3 col-start-2 row-start-3 bg-base-200 border-t border-base-300 overflow-y-auto">
+        {keymap &&
+        isRynk &&
+        caps?.supportsEncoderActions &&
+        selectedEncoder &&
+        backend?.getRynkEncoderAction &&
+        backend.setRynkEncoderAction ? (
+          <EncoderRotationEditor
+            encoder={selectedEncoder.encoder}
+            encoderId={selectedEncoder.encoderId}
+            layerIndex={selectedLayerIndex}
+            layerName={keymap.layers[selectedLayerIndex]?.name}
+            backend={backend}
+            capabilities={caps}
+            deviceLocked={lockStatus.locked}
+            guardEnabled={guardEnabled}
+            onRequestUnlock={requestUnlock}
+          />
+        ) : null}
         {keymap && isRynk && selectedRynkAction !== undefined && caps ? (
           <RynkActionEditor
             action={selectedRynkAction}

@@ -50,14 +50,16 @@ async function postApi<T>(endpoint: string, body: unknown): Promise<T> {
 }
 
 export async function getWorkspaceStatus(
-  paths?: Partial<VmkWorkspacePaths>
+  paths?: Partial<VmkWorkspacePaths>,
+  artifactNames?: { left: string; right: string }
 ): Promise<VmkWorkspaceStatus> {
   if (isTauriRuntime()) {
     return invoke<VmkWorkspaceStatus>("vmk_get_workspace_status", {
       paths: paths ?? {},
+      artifactNames,
     });
   }
-  return postApi<VmkWorkspaceStatus>("status", paths ?? {});
+  return postApi<VmkWorkspaceStatus>("status", { ...(paths ?? {}), artifactNames });
 }
 
 /** File access through the Tauri commands, confined to the repository by `safe_join` in vmk.rs. */
@@ -236,6 +238,12 @@ export async function startCommandJob(options: {
   scriptName?: string;
   paths?: Partial<VmkWorkspacePaths>;
   waitSeconds?: number;
+  /** Per-half UF2 artifact base names from the active board definition. */
+  artifactNames?: { left: string; right: string };
+  /** Build script path relative to `buildCwd`; omitted for the Toucan 2 default. */
+  buildScript?: string;
+  /** Build working directory relative to the firmware repo. */
+  buildCwd?: string;
 }): Promise<CommandJob> {
   if (isTauriRuntime()) {
     return invoke<CommandJob>("vmk_start_job", { options });

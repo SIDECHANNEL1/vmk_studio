@@ -80,6 +80,21 @@ Unlike Toucan 2's Choc v1 pitch (`18 × 17 mm`), Cornix LP uses MX switch spacin
   - Build script: `scripts/build-uf2.sh` producing `dist/cornix_left.uf2`, `dist/cornix_right.uf2`, `dist/cornix_left.uf2.sha256`, and `dist/cornix_right.uf2.sha256`
   - Flash script: `scripts/flash-uf2.sh`
 
+### Build and Flash Path from the Desktop App
+
+Build and Flash in the web app is gated on the desktop app (`src/components/ConnectModal.tsx`); the browser build only shows the firmware contract card.
+
+1. **Build** - run `scripts/build-uf2.sh` in `examples/use_rust/cornix/` of the firmware checkout. The images land in that checkout's `dist/` directory:
+   - `dist/cornix_left.uf2` plus `dist/cornix_left.uf2.sha256` - left half, which is the **central** (USB wired, BLE central). Flash this half first.
+   - `dist/cornix_right.uf2` plus `dist/cornix_right.uf2.sha256` - right half, the **peripheral** (BLE peripheral to the left half).
+2. **Artifact lookup** - the desktop app reads `<repo>/dist/<name>.uf2` and the matching `.sha256` (`inspect_artifact` in `src-tauri/src/vmk.rs`) and lists both halves from the board registry entry (`firmware.artifacts` in `src/vmk/boards/cornix.ts`).
+3. **Flash** - put the half into bootloader mode; the app picks the UF2 volume by `INFO_UF2.TXT` / `CURRENT.UF2` and copies the image. Every flash writes a record to `<backups_dir>/vmk-flashes/flash-<half>-<timestamp>.json`; the right-half run also receives `--left-image` and a `--backup` copy of the right image taken before flashing.
+4. **Verify** - the record carries the `sha256` of the image that was written, so it can be compared with `dist/<name>.uf2.sha256` after the fact.
+
+**Where the wiring stands**: the flash job (`src-tauri/src/vmk.rs`, job kinds `flash-left` / `flash-right`) now takes the per-half artifact base names from the caller (`artifactNames`, defaulting to `toucan_left_zg_studio` / `toucan_right`), and the build job takes `buildScript` plus `buildCwd` (defaulting to `scripts/build.sh` in the repo root). The dev-server twin in `scripts/vmk-dev-plugin.ts` accepts the same options, so both paths resolve the board's UF2 the same way.
+
+**Board-aware inspection and flashing**: `vmk_get_workspace_status` takes the same `artifactNames`, the Build & Flash view refetches the status with the active board's names and enables the flash buttons from that board's `build.artifacts` entry, so a Cornix LP UF2 is inspected and flashed from the desktop app without a shell. Workspace host tests and UF2 build dispatch stay gated to Toucan 2, so those jobs never run against another board's checkout.
+
 ---
 
 ## 2D Chrome, Live Editing & 3D Case Preview
@@ -143,10 +158,10 @@ Unlike Toucan 2's Choc v1 pitch (`18 × 17 mm`), Cornix LP uses MX switch spacin
 - **Contract-level / not yet hardware-verified**:
   - Physical Cornix LP hardware was not connected during implementation; USB/BLE transport enumeration and bootloader volume markers have not been tested on a physical Cornix LP unit.
   - The RMK firmware directory (`examples/use_rust/cornix/`), `scripts/build-uf2.sh`, `scripts/flash-uf2.sh`, and `dist/cornix_{left,right}.uf2` artifacts are coded against the sibling firmware unit's contract and surfaced as contract metadata in `BuildAndFlashView` rather than executed as live shell jobs.
-  - Rotary CW/CCW encoder step bindings are displayed from the board specification; live Rynk rotary-encoder action editing (separate from the editable push switches at positions `30` and `31`) awaits protocol-level encoder RPC exposure in `rynk-wasm`.
+  - Rotary CW/CCW encoder actions are editable live through `EncoderRotationEditor`, which uses the `get_encoder` / `set_encoder` commands already exposed by `rynk-wasm`; the push switches at positions `30` and `31` stay in the ordinary key editor.
 
 ## Open Items
 
 1. **On-device validation**: connect a flashed Cornix LP running the sibling RMK/Rynk firmware over USB and BLE to verify `DeviceInfo.product_name`, embedded `GetLayout` variants vs fallback projection, and key writes on hardware.
 2. **Runtime build/flash job wiring**: once `examples/use_rust/cornix/scripts/build-uf2.sh` and `scripts/flash-uf2.sh` land in the firmware repository, wire Cornix UF2 artifact inspection and bootloader central-half marker checks in `vmk-dev-plugin.ts` and `src-tauri/src/vmk.rs`.
-3. **Live rotary CW/CCW binding editor**: when `rynk-wasm` exposes `get_encoder` / `set_encoder` commands, extend `RynkActionEditor` so CW/CCW rotation actions can be edited live alongside the push-switch bindings at indices `30` and `31`.
+3. **Live rotary CW/CCW binding editor**: wired for Rynk firmware that reports encoders (`capabilities.supportsEncoderActions`); still to be exercised on a physical Cornix LP unit.

@@ -27,6 +27,8 @@ export interface BoardKeyPosition {
 
 export interface BoardEncoderSpec {
   id: string;
+  /** Encoder index the firmware uses for Rynk encoder commands (0-based, keymap order). */
+  rynkId?: number;
   side: BoardHalf;
   positionIndex: number;
   matrix: MatrixCoord;

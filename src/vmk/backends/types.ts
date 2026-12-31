@@ -5,7 +5,7 @@ import type {
   Layer,
   PhysicalLayout,
 } from "@zmkfirmware/zmk-studio-ts-client/keymap";
-import type { DeviceCapabilities, KeyAction } from "../rynk/loader";
+import type { DeviceCapabilities, EncoderAction, KeyAction } from "../rynk/loader";
 
 export type FirmwareProtocol = "zmk" | "rynk";
 
@@ -52,6 +52,8 @@ export interface FirmwareBackendCapabilities {
   numRows?: number;
   numCols?: number;
   numEncoders?: number;
+  /** Whether the firmware exposes the Rynk encoder action commands (CW/CCW per encoder). */
+  supportsEncoderActions?: boolean;
   maxCombos?: number;
   maxMacros?: number;
   maxMorses?: number;
@@ -111,6 +113,13 @@ export interface FirmwareBackend {
     keyPosition: number,
     action: KeyAction
   ): Promise<BehaviorBinding>;
+  /** Native Rynk rotary-encoder actions: clockwise / counter-clockwise per encoder and layer. */
+  getRynkEncoderAction?(layerIndex: number, encoderId: number): Promise<EncoderAction>;
+  setRynkEncoderAction?(
+    layerIndex: number,
+    encoderId: number,
+    action: EncoderAction
+  ): Promise<void>;
   getKeyMatrixPosition?(keyPosition: number): { row: number; col: number } | undefined;
   getLiveStatus?(): Promise<BackendLiveStatus>;
 

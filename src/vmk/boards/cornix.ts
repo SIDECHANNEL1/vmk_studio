@@ -121,6 +121,7 @@ const CORNIX_MATRIX_POSITIONS: ReadonlyArray<MatrixCoord> = CORNIX_KEYS.map(
 export const CORNIX_ENCODERS: ReadonlyArray<BoardEncoderSpec> = [
   {
     id: "left_encoder",
+    rynkId: 0,
     side: "left",
     positionIndex: CORNIX_LEFT_ENCODER_INDEX,
     matrix: { row: 2, col: 6 },
@@ -140,6 +141,7 @@ export const CORNIX_ENCODERS: ReadonlyArray<BoardEncoderSpec> = [
   },
   {
     id: "right_encoder",
+    rynkId: 1,
     side: "right",
     positionIndex: CORNIX_RIGHT_ENCODER_INDEX,
     matrix: { row: 1, col: 13 },
