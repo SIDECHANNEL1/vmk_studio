@@ -16,6 +16,7 @@ import {
 import {
   cancelCommandJob,
   getJobStatus,
+  getWorkspaceStatus,
   saveWorkspacePaths,
   startCommandJob,
 } from "../api";
@@ -77,6 +78,38 @@ export const BuildAndFlashView = ({
   const isToucanExecutionBoard =
     activeBoard.id === "toucan2" &&
     !activeBoard.firmware.contractPendingVerification;
+  // フラッシュはボード登録の artifacts があれば実行できる。ビルドとホストテストは
+  // Toucan 2 のワークスペースジョブだけが配線済み。
+  const flashReady = activeBoard.firmware.build.artifacts.length > 0;
+  const artifactNames = useMemo(() => {
+    const left = activeBoard.firmware.build.artifacts.find((a) => a.half === "left")?.name;
+    const right = activeBoard.firmware.build.artifacts.find((a) => a.half === "right")?.name;
+    return left && right ? { left, right } : undefined;
+  }, [activeBoard]);
+
+  // 選択中ボードの artifact 名で status を取り直す（親の status は Toucan 2 前提）。
+  const [boardStatus, setBoardStatus] = useState<VmkWorkspaceStatus | null>(null);
+  const statusPaths = status?.paths;
+  const hasStatus = status !== null;
+  useEffect(() => {
+    // 親が status を取れていない（ブラウザのみ／ブリッジ無し）ときは何もしない。
+    if (!artifactNames || !hasStatus) {
+      setBoardStatus(null);
+      return;
+    }
+    let cancelled = false;
+    getWorkspaceStatus(statusPaths ?? customPaths, artifactNames)
+      .then((st) => {
+        if (!cancelled) setBoardStatus(st);
+      })
+      .catch(() => {
+        if (!cancelled) setBoardStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifactNames, statusPaths, customPaths, hasStatus]);
+  const ws = boardStatus ?? status;
   const registeredBoards = useMemo(() => listBoards(), []);
   const [showSettings, setShowSettings] = useState(false);
   const [draftPaths, setDraftPaths] = useState<VmkWorkspacePaths>(
@@ -140,16 +173,24 @@ export const BuildAndFlashView = ({
   }, [activeJob?.output]);
 
   useEffect(() => {
-    if (!isToucanExecutionBoard) {
+    if (!flashReady) {
       setPendingFlash(null);
     }
-  }, [isToucanExecutionBoard]);
+  }, [flashReady]);
 
   const launchJob = async (kind: JobKind, scriptName?: string) => {
-    if (!isToucanExecutionBoard) {
-      toast.warning(`${activeBoard.name} build & flash execution is not wired yet`, {
-        description: "Select Toucan 2 to run ZMK workspace jobs.",
-      });
+    const isFlash = kind === "flash-left" || kind === "flash-right";
+    if (isFlash ? !flashReady : !isToucanExecutionBoard) {
+      toast.warning(
+        isFlash
+          ? `${activeBoard.name} has no UF2 artifacts in the board definition`
+          : `${activeBoard.name} build and host-test jobs are not wired yet`,
+        {
+          description: isFlash
+            ? "Add the board's build.artifacts entry to flash it from the app."
+            : "Select Toucan 2 to run ZMK workspace jobs.",
+        }
+      );
       return;
     }
     try {
@@ -157,6 +198,7 @@ export const BuildAndFlashView = ({
         kind,
         scriptName,
         paths: status?.paths || customPaths,
+        artifactNames: isFlash ? artifactNames : undefined,
       });
       setActiveJob(job);
     } catch (e) {
@@ -167,8 +209,8 @@ export const BuildAndFlashView = ({
   };
 
   const handleFlash = (half: "left" | "right") => {
-    if (!status || !isToucanExecutionBoard) return;
-    const bl = status.bootloader;
+    if (!ws || !flashReady) return;
+    const bl = ws.bootloader;
     if (half === "right" && bl.mounted && bl.detectedHalf === "left") {
       toast.error("Cross-flash blocked", {
         description: `Mounted XIAO-BOOT contains central (LEFT) markers: ${bl.detectedMarkers.join(", ")}`,
@@ -367,12 +409,26 @@ export const BuildAndFlashView = ({
                 >
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
-                    Contract preview only: workspace host tests, UF2 build dispatch (
-                    <code className="font-mono">{activeBoard.firmware.build.script}</code>
-                    ), and artifact inspection/flashing (
-                    <code className="font-mono">{activeBoard.firmware.flash.script}</code>
-                    ) are disabled while {activeBoard.name} is selected so Toucan 2 UF2 images cannot be built or cross-flashed. Switch to{" "}
-                    <strong>Toucan 2</strong> above to run active ZMK workspace jobs.
+                    {flashReady ? (
+                      <>
+                        {activeBoard.name} can be flashed from the app with its own UF2 images (
+                        <code className="font-mono">{activeBoard.firmware.flash.script}</code>
+                        ). Workspace host tests and UF2 build dispatch (
+                        <code className="font-mono">{activeBoard.firmware.build.script}</code>
+                        ) stay disabled while {activeBoard.name} is selected, so Toucan 2 jobs
+                        never run against another board's checkout. Switch to{" "}
+                        <strong>Toucan 2</strong> above to run those jobs.
+                      </>
+                    ) : (
+                      <>
+                        Contract preview only: workspace host tests, UF2 build dispatch (
+                        <code className="font-mono">{activeBoard.firmware.build.script}</code>
+                        ), and artifact inspection/flashing (
+                        <code className="font-mono">{activeBoard.firmware.flash.script}</code>
+                        ) are disabled while {activeBoard.name} is selected. Switch to{" "}
+                        <strong>Toucan 2</strong> above to run active ZMK workspace jobs.
+                      </>
+                    )}
                   </span>
                 </div>
               )}
@@ -583,16 +639,16 @@ export const BuildAndFlashView = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               {(["left", "right"] as const).map((half) => {
-                const art = isToucanExecutionBoard ? status?.artifacts[half] : undefined;
+                const art = flashReady ? ws?.artifacts[half] : undefined;
                 const contractArtifact = activeBoard.firmware.build.artifacts.find(
                   (a) => a.half === half
                 );
                 const lastFlash = art?.lastFlash;
                 const mismatchWarning =
-                  isToucanExecutionBoard &&
-                  status?.bootloader.mounted &&
-                  ((half === "right" && status.bootloader.detectedHalf === "left") ||
-                    (half === "left" && status.bootloader.detectedHalf === "right_or_other"));
+                  flashReady &&
+                  ws?.bootloader.mounted &&
+                  ((half === "right" && ws.bootloader.detectedHalf === "left") ||
+                    (half === "left" && ws.bootloader.detectedHalf === "right_or_other"));
 
                 return (
                   <div
@@ -633,7 +689,7 @@ export const BuildAndFlashView = ({
                       ) : null}
                     </div>
 
-                    {!isToucanExecutionBoard ? (
+                    {!flashReady ? (
                       <div className="text-xs text-muted-foreground">
                         Target artifact{" "}
                         <code className="font-mono">
@@ -670,7 +726,7 @@ export const BuildAndFlashView = ({
                         <span>
                           Mounted XIAO-BOOT matches the{" "}
                           <strong>
-                            {status?.bootloader.detectedHalf === "left" ? "LEFT" : "RIGHT"}
+                            {ws?.bootloader.detectedHalf === "left" ? "LEFT" : "RIGHT"}
                           </strong>{" "}
                           half. Cross-flashing is guarded.
                         </span>
@@ -679,7 +735,7 @@ export const BuildAndFlashView = ({
 
                     <button
                       type="button"
-                      disabled={!isToucanExecutionBoard || isRunning || !art?.exists}
+                      disabled={!flashReady || isRunning || !art?.exists}
                       onClick={() => handleFlash(half)}
                       className={`w-full h-8 rounded-lg font-medium text-xs transition-opacity disabled:opacity-35 ${
                         half === "left"
@@ -756,12 +812,12 @@ export const BuildAndFlashView = ({
         open={pendingFlash !== null}
         title={pendingFlash?.half === "left" ? "Flash Left Half" : "Flash Right Half"}
         description={
-          pendingFlash && status?.artifacts[pendingFlash.half] ? (
+          pendingFlash && ws?.artifacts[pendingFlash.half] ? (
             <div className="space-y-1">
               <p>Start safe single-write flash for this half?</p>
               <p className="font-mono text-[11px] text-foreground/80 truncate">
-                {status.artifacts[pendingFlash.half].name}.uf2 ·{" "}
-                {status.artifacts[pendingFlash.half].sha256?.slice(0, 12)}
+                {ws.artifacts[pendingFlash.half].name}.uf2 ·{" "}
+                {ws.artifacts[pendingFlash.half].sha256?.slice(0, 12)}
               </p>
             </div>
           ) : (
