@@ -829,6 +829,9 @@ export function vmkDevPlugin(): Plugin {
               scriptName?: string;
               paths?: Partial<VmkWorkspacePaths>;
               waitSeconds?: number;
+              artifactNames?: { left: string; right: string };
+              buildScript?: string;
+              buildCwd?: string;
             }>(req);
             const paths = mergePaths(body.paths);
             const repo = paths.firmwareRepoPath;
@@ -852,7 +855,9 @@ export function vmkDevPlugin(): Plugin {
               return sendJson(res, 200, { job });
             }
             if (body.kind === "build-firmware") {
-              const job = startJob("build-firmware", "sh", ["scripts/build.sh"], repo, baseEnv);
+              const buildScript = body.buildScript ?? "scripts/build.sh";
+              const buildCwd = body.buildCwd ? path.join(repo, body.buildCwd) : repo;
+              const job = startJob("build-firmware", "sh", [buildScript], buildCwd, baseEnv);
               return sendJson(res, 200, { job });
             }
             if (body.kind === "verify-build") {
@@ -871,6 +876,11 @@ export function vmkDevPlugin(): Plugin {
             }
             if (body.kind === "flash-left" || body.kind === "flash-right") {
               const isLeft = body.kind === "flash-left";
+              // ボード登録の artifacts 名が来ていればそちらを使う。無ければ Toucan 2。
+              const artifactNames = body.artifactNames ?? {
+                left: "toucan_left_zg_studio",
+                right: "toucan_right",
+              };
               const scriptFile = path.join(
                 paths.toolsDir,
                 isLeft ? "flash_left_once.py" : "flash_right_once.py"
@@ -882,7 +892,7 @@ export function vmkDevPlugin(): Plugin {
               }
               const artifact = await inspectArtifact(
                 repo,
-                isLeft ? "toucan_left_zg_studio" : "toucan_right",
+                isLeft ? artifactNames.left : artifactNames.right,
                 isLeft ? "left" : "right"
               );
               if (!artifact.exists || !artifact.sha256) {
@@ -907,7 +917,7 @@ export function vmkDevPlugin(): Plugin {
                 waitSec,
               ];
               if (!isLeft) {
-                const leftArt = await inspectArtifact(repo, "toucan_left_zg_studio", "left");
+                const leftArt = await inspectArtifact(repo, artifactNames.left, "left");
                 const backupUf2 = path.join(flashDir, `right-before-${stamp}.uf2`);
                 if (leftArt.exists) {
                   args.push("--left-image", leftArt.path);
