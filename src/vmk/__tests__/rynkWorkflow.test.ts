@@ -785,6 +785,7 @@ describe("Rynk adapter, layout fallbacks, and ZMK/Rynk backend capability parity
       { Single: { LayerOn: 2 } },
       { Single: { LayerToggle: 3 } },
       { Single: { User: 4 } },
+      { Single: { BleDisconnect: 1 } },
       { Single: { KeyboardControl: "Bootloader" } },
       { Single: { KeyboardControl: "SwapCtrlGuiToggle" } },
       { Morse: 1 },
