@@ -80,6 +80,21 @@ Unlike Toucan 2's Choc v1 pitch (`18 × 17 mm`), Cornix LP uses MX switch spacin
   - Build script: `scripts/build-uf2.sh` producing `dist/cornix_left.uf2`, `dist/cornix_right.uf2`, `dist/cornix_left.uf2.sha256`, and `dist/cornix_right.uf2.sha256`
   - Flash script: `scripts/flash-uf2.sh`
 
+### Build and Flash Path from the Desktop App
+
+Build and Flash in the web app is gated on the desktop app (`src/components/ConnectModal.tsx`); the browser build only shows the firmware contract card.
+
+1. **Build** - run `scripts/build-uf2.sh` in `examples/use_rust/cornix/` of the firmware checkout. The images land in that checkout's `dist/` directory:
+   - `dist/cornix_left.uf2` plus `dist/cornix_left.uf2.sha256` - left half, which is the **central** (USB wired, BLE central). Flash this half first.
+   - `dist/cornix_right.uf2` plus `dist/cornix_right.uf2.sha256` - right half, the **peripheral** (BLE peripheral to the left half).
+2. **Artifact lookup** - the desktop app reads `<repo>/dist/<name>.uf2` and the matching `.sha256` (`inspect_artifact` in `src-tauri/src/vmk.rs`) and lists both halves from the board registry entry (`firmware.artifacts` in `src/vmk/boards/cornix.ts`).
+3. **Flash** - put the half into bootloader mode; the app picks the UF2 volume by `INFO_UF2.TXT` / `CURRENT.UF2` and copies the image. Every flash writes a record to `<backups_dir>/vmk-flashes/flash-<half>-<timestamp>.json`; the right-half run also receives `--left-image` and a `--backup` copy of the right image taken before flashing.
+4. **Verify** - the record carries the `sha256` of the image that was written, so it can be compared with `dist/<name>.uf2.sha256` after the fact.
+
+**Where the wiring stands**: the flash job (`src-tauri/src/vmk.rs`, job kinds `flash-left` / `flash-right`) now takes the per-half artifact base names from the caller (`artifactNames`, defaulting to `toucan_left_zg_studio` / `toucan_right`), and the build job takes `buildScript` plus `buildCwd` (defaulting to `scripts/build.sh` in the repo root). The dev-server twin in `scripts/vmk-dev-plugin.ts` accepts the same options, so both paths resolve the board's UF2 the same way.
+
+**Still open**: the Build & Flash view and `vmk_get_workspace_status` are not board-aware yet. The view keeps execution gated to Toucan 2 and the status call inspects the Toucan artifact names, so a Cornix UF2 is neither inspected nor flashed from the desktop app until both take the active board's `firmware.artifacts`. Flashing Cornix halves from a shell with `scripts/flash-uf2.sh` is unaffected.
+
 ---
 
 ## 2D Chrome, Live Editing & 3D Case Preview
