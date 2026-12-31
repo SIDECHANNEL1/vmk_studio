@@ -236,6 +236,12 @@ export async function startCommandJob(options: {
   scriptName?: string;
   paths?: Partial<VmkWorkspacePaths>;
   waitSeconds?: number;
+  /** Per-half UF2 artifact base names from the active board definition. */
+  artifactNames?: { left: string; right: string };
+  /** Build script path relative to `buildCwd`; omitted for the Toucan 2 default. */
+  buildScript?: string;
+  /** Build working directory relative to the firmware repo. */
+  buildCwd?: string;
 }): Promise<CommandJob> {
   if (isTauriRuntime()) {
     return invoke<CommandJob>("vmk_start_job", { options });
