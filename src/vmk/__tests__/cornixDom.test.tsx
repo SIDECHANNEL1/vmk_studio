@@ -297,7 +297,7 @@ describe("Cornix LP 2D physical layout, 3D case preview, and editor DOM integrat
     expect(contractSection?.textContent).toContain("scripts/flash-uf2.sh");
   });
 
-  it("disables Toucan-only build, test, and flash actions when Cornix LP is selected while preserving Toucan 2 workflow", () => {
+  it("keeps Toucan-only build and host-test actions disabled for Cornix LP while flashing uses the board's own artifacts", () => {
     const cornixModel = makeCornixFirmwareModel();
     const toucanWorkspaceStatus: VmkWorkspaceStatus = {
       paths: {
@@ -315,18 +315,18 @@ describe("Cornix LP 2D physical layout, 3D case preview, and editor DOM integrat
       dirtyFiles: [],
       artifacts: {
         left: {
-          name: "toucan_left_zg_studio",
+          name: "cornix_left",
           half: "left",
-          path: "/tmp/toucan-repo/dist/toucan_left_zg_studio.uf2",
+          path: "/tmp/toucan-repo/dist/cornix_left.uf2",
           exists: true,
           bytes: 412672,
           sha256: "11112222333344445555666677778888",
           checksumMatches: true,
         },
         right: {
-          name: "toucan_right",
+          name: "cornix_right",
           half: "right",
-          path: "/tmp/toucan-repo/dist/toucan_right.uf2",
+          path: "/tmp/toucan-repo/dist/cornix_right.uf2",
           exists: true,
           bytes: 356352,
           sha256: "9999aaaabbbbccccddddeeeeffff0000",
@@ -389,20 +389,22 @@ describe("Cornix LP 2D physical layout, 3D case preview, and editor DOM integrat
         }) as HTMLButtonElement
       ).disabled
     ).toBe(true);
+    // フラッシュだけはボード登録の artifacts で有効になる。
     expect(
       (
         screen.getByRole("button", {
           name: "Flash Left Half",
         }) as HTMLButtonElement
       ).disabled
-    ).toBe(true);
+    ).toBe(false);
     expect(
       (
         screen.getByRole("button", {
           name: "Flash Right Half",
         }) as HTMLButtonElement
       ).disabled
-    ).toBe(true);
+    ).toBe(false);
+    expect(container.textContent).toContain("cornix_left.uf2");
     expect(container.textContent).not.toContain("toucan_left_zg_studio.uf2");
 
     // Switching target to Toucan 2 restores the full Toucan build & flash workflow
@@ -440,7 +442,6 @@ describe("Cornix LP 2D physical layout, 3D case preview, and editor DOM integrat
         }) as HTMLButtonElement
       ).disabled
     ).toBe(false);
-    expect(container.textContent).toContain("toucan_left_zg_studio.uf2");
   });
 
   it("renders snapshot bindings on 3D keycaps when VisualRepoKeymapEditor is in snapshot view", async () => {
