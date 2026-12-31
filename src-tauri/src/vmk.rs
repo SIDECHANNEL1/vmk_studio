@@ -542,6 +542,7 @@ fn run_git_stdout(repo: &Path, args: &[&str]) -> Option<String> {
 #[command]
 pub async fn vmk_get_workspace_status(
     paths: Option<PartialWorkspacePaths>,
+    artifact_names: Option<JobArtifactNames>,
 ) -> Result<VmkWorkspaceStatus, String> {
     let resolved = merge_paths(paths);
     let repo = PathBuf::from(&resolved.firmware_repo_path);
@@ -588,8 +589,9 @@ pub async fn vmk_get_workspace_status(
     }
 
     let backups_dir = PathBuf::from(&resolved.backups_dir);
-    let left = inspect_artifact(&repo, "toucan_left_zg_studio", "left", Some(&backups_dir));
-    let right = inspect_artifact(&repo, "toucan_right", "right", Some(&backups_dir));
+    let names = artifact_names.unwrap_or_default();
+    let left = inspect_artifact(&repo, &names.left, "left", Some(&backups_dir));
+    let right = inspect_artifact(&repo, &names.right, "right", Some(&backups_dir));
     let bootloader = inspect_bootloader();
     let usb_products = list_usb_products();
     let usb_keyboard_connected = usb_products
